@@ -12,9 +12,11 @@ import {
   CheckCircle2,
   Loader2,
 } from 'lucide-react';
+import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
 import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/Navbar';
+import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 
 const STEPS = {
   ELECTION: 1,
@@ -181,25 +183,102 @@ const CreateElection = () => {
     // Caller is responsible for success feedback and step advancement.
   };
 
+  const deployElectionFromConnectedWallet = async () => {
+    if (!window.ethereum) {
+      throw new Error('MetaMask extension is required to create the election.');
+    }
+    if (!wallet.walletAddress) {
+      throw new Error('Please connect and verify your wallet before creating the election.');
+    }
+
+    const provider = new BrowserProvider(window.ethereum);
+    const signer = await provider.getSigner();
+    const signerAddress = await signer.getAddress();
+
+    if (signerAddress.toLowerCase() !== wallet.walletAddress.toLowerCase()) {
+      throw new Error('Connected MetaMask account changed. Please reconnect the verified administrator wallet.');
+    }
+
+    const code = await provider.getCode(CONTRACT_ADDRESS);
+    if (code === '0x') {
+      throw new Error(`No Voting contract found at ${CONTRACT_ADDRESS}. Deploy the contract before creating an election.`);
+    }
+
+    const contract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+    const title = electionDetails.title.trim();
+
+    toast.loading('Confirm election creation in MetaMask...', { id: 'create-election-chain' });
+    const tx = await contract.createElection(title);
+
+    toast.loading('Creating election on blockchain...', { id: 'create-election-chain' });
+    const receipt = await tx.wait();
+
+    let electionId = null;
+    for (const log of receipt.logs || []) {
+      try {
+        const parsed = contract.interface.parseLog(log);
+        if (parsed?.name === 'ElectionCreated') {
+          electionId = Number(parsed.args.electionId);
+          break;
+        }
+      } catch {
+        // Ignore logs from other contracts/events in the same receipt.
+      }
+    }
+
+    if (!electionId) {
+      const count = await contract.getElectionCount();
+      electionId = Number(count);
+    }
+
+    if (!Number.isInteger(electionId) || electionId < 1) {
+      throw new Error('Election was created, but the electionId could not be determined from the transaction.');
+    }
+
+    toast.success('Election created on-chain.', { id: 'create-election-chain' });
+    return {
+      electionId,
+      txHash: receipt.hash || receipt.transactionHash || tx.hash,
+      superAdminWallet: signerAddress,
+    };
+  };
+
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     if (!otp.trim()) return toast.error('Please enter the 6-digit OTP code.');
 
     setSubmitting(true);
     try {
-      const res = await API.post('/auth/verify-superadmin-otp', {
-        email: identity.email.trim().toLowerCase(),
+      const email = identity.email.trim().toLowerCase();
+
+      toast.loading('Verifying OTP...', { id: 'create-election-save' });
+      await API.post('/auth/verify-superadmin-otp', {
+        email,
         otp: otp.trim(),
+      });
+      toast.success('OTP verified.', { id: 'create-election-save' });
+
+      const onChainElection = await deployElectionFromConnectedWallet();
+
+      toast.loading('Saving election metadata...', { id: 'create-election-save' });
+      const res = await API.post('/auth/verify-superadmin-otp', {
+        email,
+        otp: otp.trim(),
+        electionId: onChainElection.electionId,
+        txHash: onChainElection.txHash,
+        superAdminWallet: onChainElection.superAdminWallet,
       });
 
       const { token, electionId, ...userData } = res.data;
       login(token, userData); // Store session in AuthContext
 
-      toast.success('Account created & election deployed on blockchain!');
+      toast.success('Account created and election saved.', { id: 'create-election-save' });
       navigate(`/elections/${electionId}/setup`);
     } catch (err) {
       console.error('OTP verify error:', err);
-      toast.error(err.response?.data?.message || 'OTP verification failed.');
+      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Election creation failed.');
+      toast.dismiss('create-election-chain');
+      toast.dismiss('create-election-save');
     } finally {
       setSubmitting(false);
     }
@@ -245,7 +324,7 @@ const CreateElection = () => {
             Election Administrator Onboarding Wizard
           </h1>
           <p className="text-sm opacity-70 mb-6" style={{ color: 'var(--text-color)' }}>
-            Set up your election details, verify your identity & wallet, and deploy to the blockchain.
+            Set up your election details, verify your identity & wallet, and create it on the blockchain.
           </p>
 
           <div className="flex items-center justify-between gap-2 p-4 rounded-2xl border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}>
@@ -498,7 +577,7 @@ const CreateElection = () => {
                 Step 4 — Verify Email OTP
               </h2>
               <p className="text-sm opacity-70 max-w-md mx-auto" style={{ color: 'var(--text-color)' }}>
-                A 6-digit OTP code has been sent to <strong>{identity.email}</strong>. Enter it below to deploy your election on the blockchain.
+                A 6-digit OTP code has been sent to <strong>{identity.email}</strong>. Enter it below to create your election from your connected MetaMask wallet.
               </p>
 
               <input

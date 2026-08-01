@@ -6,17 +6,12 @@ const Candidate = require('../models/Candidate');
 const User = require('../models/User');
 const VerifierInvite = require('../models/VerifierInvite');
 const { sendRosterInvitationEmail, sendVerifierInvitationEmail, sendElectionCreatedEmail } = require('../services/otpService');
-const { assertUserCanUseRole, getRoleConflict, normalizeEmail } = require('../utils/rolePolicy');
+const { assertUserCanUseRole, getRoleConflict, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const {
-  createElectionOnChain,
-  addCandidateOnChain,
-  assignRegistrationVerifierOnChain,
-  removeRegistrationVerifierOnChain,
-  startElectionOnChain,
-  endElectionOnChain,
   getCandidatesFromChain,
   getElectionStatusOnChain,
   getWinnerFromChain,
+  getElectionSuperAdminOnChain,
 } = require('../services/blockchainService');
 
 const getCandidatesWithMetadata = async (electionId) => {
@@ -43,7 +38,16 @@ const getCandidatesWithMetadata = async (electionId) => {
 // @access  Private
 const createElection = async (req, res, next) => {
   try {
-    const { title, description, registrationPeriod, votingPeriod, electionId: customId, txHash: customTxHash } = req.body;
+    const {
+      title,
+      description,
+      registrationPeriod,
+      votingPeriod,
+      electionId: rawElectionId,
+      txHash,
+      superAdminWallet,
+    } = req.body;
+
     if (!title) {
       res.status(400);
       throw new Error('Election title is required');
@@ -67,20 +71,41 @@ const createElection = async (req, res, next) => {
       throw new Error('This email is already reserved as a Registration Verifier and cannot be used as an Election Administrator.');
     }
 
-    const superAdminWallet = req.user?.walletAddress || process.env.PUBLIC_KEY;
-    if (!superAdminWallet) {
+    const userWallet = normalizeWallet(req.user?.walletAddress);
+    const providedWallet = normalizeWallet(superAdminWallet || userWallet);
+    if (!userWallet) {
       res.status(400);
       throw new Error('Wallet address required to create election');
     }
 
-    let electionId = customId ? Number(customId) : null;
-    let txHash = customTxHash || null;
+    if (!providedWallet || providedWallet !== userWallet) {
+      res.status(400);
+      throw new Error('Connected wallet does not match the authenticated Election Administrator wallet.');
+    }
 
-    // Fallback: If frontend did not pass pre-assigned on-chain electionId & txHash, deploy via backend service
-    if (!electionId) {
-      const onChainResult = await createElectionOnChain(title);
-      electionId = onChainResult.electionId;
-      txHash = onChainResult.txHash;
+    const electionId = Number(rawElectionId);
+    const cleanTxHash = String(txHash || '').trim();
+
+    if (!Number.isInteger(electionId) || electionId < 1) {
+      res.status(400);
+      throw new Error('A valid on-chain electionId is required');
+    }
+
+    if (!cleanTxHash) {
+      res.status(400);
+      throw new Error('Transaction hash is required');
+    }
+
+    const existingElection = await Election.findOne({ electionId });
+    if (existingElection) {
+      res.status(409);
+      throw new Error('This on-chain election is already registered in MongoDB.');
+    }
+
+    const onChainSuperAdmin = await getElectionSuperAdminOnChain(electionId);
+    if (onChainSuperAdmin !== userWallet) {
+      res.status(409);
+      throw new Error('On-chain superAdmin does not match the authenticated Election Administrator wallet.');
     }
 
     // Generate unique inviteToken
@@ -91,7 +116,8 @@ const createElection = async (req, res, next) => {
       electionId,
       title,
       description: description || '',
-      superAdmin: superAdminWallet.toLowerCase(),
+      superAdmin: userWallet,
+      txHash: cleanTxHash,
       verifiers: [],
       registrationPeriod: registrationPeriod || {},
       votingPeriod: votingPeriod || {},
@@ -107,13 +133,13 @@ const createElection = async (req, res, next) => {
       name: req.user.name,
       electionTitle: election.title,
       electionId: election.electionId,
-      txHash,
+      txHash: cleanTxHash,
     }).catch((err) => console.error('[electionController] sendElectionCreatedEmail failed:', err.message));
 
     res.status(201).json({
       message: 'Election created successfully',
       election,
-      txHash,
+      txHash: cleanTxHash,
     });
   } catch (error) {
     next(error);
@@ -256,9 +282,16 @@ const getElectionById = async (req, res, next) => {
       throw new Error('Election not found');
     }
 
-    let onChainStatus = { active: false, started: false };
+    let onChainStatus = null;
     try {
       onChainStatus = await getElectionStatusOnChain(electionId);
+      if (onChainStatus.started && onChainStatus.active && election.status !== 'voting_active') {
+        election.status = 'voting_active';
+        await election.save();
+      } else if (onChainStatus.started && !onChainStatus.active && election.status !== 'ended') {
+        election.status = 'ended';
+        await election.save();
+      }
     } catch (err) {
       console.warn(`[getElectionById] Failed to query chain status for election ${electionId}:`, err.message);
     }
@@ -759,12 +792,25 @@ const startElection = async (req, res, next) => {
     const electionId = Number(req.params.electionId);
 
     const election = await Election.findOne({ electionId });
-    if (election) {
-      election.status = 'voting_active';
-      await election.save();
+    if (!election) {
+      res.status(404);
+      throw new Error('Election not found');
     }
 
-    res.json({ message: 'Election started successfully' });
+    const onChainStatus = await getElectionStatusOnChain(electionId);
+    if (!onChainStatus.started || !onChainStatus.active) {
+      res.status(409);
+      throw new Error('Election has not started on-chain yet. Confirm the MetaMask transaction before syncing MongoDB.');
+    }
+
+    election.status = 'voting_active';
+    await election.save();
+
+    res.json({
+      message: 'Election started successfully',
+      status: election.status,
+      onChainStatus,
+    });
   } catch (error) {
     next(error);
   }
@@ -778,12 +824,25 @@ const endElection = async (req, res, next) => {
     const electionId = Number(req.params.electionId);
 
     const election = await Election.findOne({ electionId });
-    if (election) {
-      election.status = 'ended';
-      await election.save();
+    if (!election) {
+      res.status(404);
+      throw new Error('Election not found');
     }
 
-    res.json({ message: 'Election ended successfully' });
+    const onChainStatus = await getElectionStatusOnChain(electionId);
+    if (!onChainStatus.started || onChainStatus.active) {
+      res.status(409);
+      throw new Error('Election has not ended on-chain yet. Confirm the MetaMask transaction before syncing MongoDB.');
+    }
+
+    election.status = 'ended';
+    await election.save();
+
+    res.json({
+      message: 'Election ended successfully',
+      status: election.status,
+      onChainStatus,
+    });
   } catch (error) {
     next(error);
   }

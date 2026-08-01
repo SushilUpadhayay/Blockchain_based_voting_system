@@ -1,21 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import {
-  Users,
   Play,
   Square,
   UserCheck,
   UserMinus,
   ArrowLeft,
   Settings,
-  ShieldCheck,
   Award,
   AlertCircle,
-  ExternalLink,
   RotateCw,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
 import { useVoting } from '../context/VotingContext';
 import API from '../api/api';
 import Navbar from '../components/Navbar';
@@ -25,52 +20,61 @@ const AdminDashboard = () => {
   const electionId = Number(routeElectionId || 1);
   const navigate = useNavigate();
 
-  const { user } = useAuth();
   const {
+    currentAccount,
     removeVerifier,
     startElection,
     endElection,
     syncBlockchain,
-    electionStatus,
     isLoading: blockchainLoading,
-    candidates,
-    loadCandidates,
+    loadInitialData,
   } = useVoting();
 
   const [electionInfo, setElectionInfo] = useState(null);
   const [candidateList, setCandidateList] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    fetchElectionDetails();
-    fetchCandidates();
-  }, [electionId]);
-
-  const fetchElectionDetails = async () => {
+  const fetchElectionDetails = useCallback(async () => {
     try {
       const res = await API.get(`/elections/${electionId}`);
       setElectionInfo(res.data);
+      return res.data;
     } catch (err) {
       console.error('Failed to fetch election details:', err);
+      return null;
     }
-  };
+  }, [electionId]);
 
-  const fetchCandidates = async () => {
+  const fetchCandidates = useCallback(async () => {
     try {
       const res = await API.get(`/elections/${electionId}/candidates`);
       if (Array.isArray(res.data)) {
         setCandidateList(res.data);
       }
+      return res.data;
     } catch (err) {
       console.error('Failed to fetch candidates list:', err);
+      return [];
     }
-  };
+  }, [electionId]);
+
+  const refreshElectionState = useCallback(async () => {
+    const [details] = await Promise.all([fetchElectionDetails(), fetchCandidates()]);
+    if (currentAccount) {
+      await loadInitialData(currentAccount, electionId);
+    }
+    return details;
+  }, [currentAccount, electionId, fetchCandidates, fetchElectionDetails, loadInitialData]);
+
+  useEffect(() => {
+    refreshElectionState();
+  }, [refreshElectionState]);
 
   const handleRemoveVerifier = async (address) => {
     try {
       setLoading(true);
       await removeVerifier(electionId, address);
-      fetchElectionDetails();
+      await refreshElectionState();
     } catch (err) {
       // error already shown by context toast
       console.error('Remove verifier error:', err);
@@ -83,15 +87,43 @@ const AdminDashboard = () => {
     try {
       const result = await syncBlockchain(electionId);
       if (result) {
-        fetchElectionDetails();
-        fetchCandidates();
+        await refreshElectionState();
       }
     } catch (err) {
       console.error('Sync error:', err);
     }
   };
 
+  const handleStartElection = async () => {
+    try {
+      setLoading(true);
+      await startElection(electionId);
+      await refreshElectionState();
+    } catch (err) {
+      console.error('Start election error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEndElection = async () => {
+    try {
+      setLoading(true);
+      await endElection(electionId);
+      await refreshElectionState();
+    } catch (err) {
+      console.error('End election error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const isDraft = electionInfo?.status === 'draft';
+  const chainStatus = electionInfo?.onChainStatus || {};
+  const hasStarted = Boolean(chainStatus.started) || electionInfo?.status === 'voting_active' || electionInfo?.status === 'ended';
+  const chainHasEnded = Boolean(chainStatus.started) && chainStatus.active === false;
+  const isVotingActive = !chainHasEnded && (Boolean(chainStatus.active) || electionInfo?.status === 'voting_active');
+  const actionDisabled = blockchainLoading || loading || !electionInfo;
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
@@ -161,19 +193,19 @@ const AdminDashboard = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            {!electionStatus.started ? (
+            {!hasStarted ? (
               <button
-                onClick={() => startElection(electionId)}
-                disabled={blockchainLoading || loading || isDraft}
+                onClick={handleStartElection}
+                disabled={actionDisabled || isDraft}
                 className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg hover:shadow-emerald-500/25 transition-all text-sm flex items-center gap-2"
                 title={isDraft ? 'Open registration first' : 'Start election voting period'}
               >
                 <Play className="w-4 h-4" /> Start Election
               </button>
-            ) : electionStatus.active ? (
+            ) : isVotingActive ? (
               <button
-                onClick={() => endElection(electionId)}
-                disabled={blockchainLoading || loading}
+                onClick={handleEndElection}
+                disabled={actionDisabled}
                 className="bg-red-600 hover:bg-red-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg hover:shadow-red-500/25 transition-all text-sm flex items-center gap-2"
               >
                 <Square className="w-4 h-4" /> End Election

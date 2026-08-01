@@ -446,20 +446,29 @@ export const VotingProvider = ({ children }) => {
     try {
       setIsLoading(true);
       const contract = await getContract();
-      if (!contract) return;
+      if (!contract) throw new Error('Voting contract is unavailable.');
 
       toast.loading('Please confirm Start Election in MetaMask…', { id: toastId });
       const tx = await contract.startElection(Number(electionId));
       toast.loading('Starting election on blockchain…', { id: toastId });
       await tx.wait();
 
-      await API.post(`/elections/${electionId}/start`);
+      const res = await API.post(`/elections/${electionId}/start`);
 
       toast.success('Election is now ACTIVE on-chain!', { id: toastId });
       setElectionStatus({ active: true, started: true });
+
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      const account = accounts[0] || currentAccount;
+      if (account) {
+        await loadInitialData(account, electionId);
+      }
+
+      return res.data;
     } catch (err) {
       console.error('[VotingContext] startElection error:', err);
       toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to start election.', { id: toastId });
+      throw err;
     } finally {
       setIsLoading(false);
     }
@@ -470,20 +479,29 @@ export const VotingProvider = ({ children }) => {
     try {
       setIsLoading(true);
       const contract = await getContract();
-      if (!contract) return;
+      if (!contract) throw new Error('Voting contract is unavailable.');
 
       toast.loading('Please confirm End Election in MetaMask…', { id: toastId });
       const tx = await contract.endElection(Number(electionId));
       toast.loading('Ending election on blockchain…', { id: toastId });
       await tx.wait();
 
-      await API.post(`/elections/${electionId}/end`);
+      const res = await API.post(`/elections/${electionId}/end`);
 
       toast.success('Election concluded on-chain.', { id: toastId });
-      setElectionStatus((prev) => ({ ...prev, active: false }));
+      setElectionStatus({ active: false, started: true });
+
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      const account = accounts[0] || currentAccount;
+      if (account) {
+        await loadInitialData(account, electionId);
+      }
+
+      return res.data;
     } catch (err) {
       console.error('[VotingContext] endElection error:', err);
       toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to end election.', { id: toastId });
+      throw err;
     } finally {
       setIsLoading(false);
     }

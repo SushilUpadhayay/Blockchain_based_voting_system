@@ -15,6 +15,18 @@ const getContractAddress = () => {
   return process.env.CONTRACT_ADDRESS;
 };
 
+const getContractAbi = () => {
+  const artifact = require('../config/contractABI.json');
+  return artifact.abi ? artifact.abi : artifact;
+};
+
+const getProvider = () => {
+  if (!_provider) {
+    _provider = new ethers.JsonRpcProvider(RPC_URL);
+  }
+  return _provider;
+};
+
 /**
  * Detects if the Hardhat node has been restarted by checking whether the
  * genesis block hash has changed since last use.
@@ -36,16 +48,12 @@ const hasNodeRestarted = async (provider) => {
 
 const getContract = async () => {
   try {
-    const artifact = require('../config/contractABI.json');
-    const abi = artifact.abi ? artifact.abi : artifact;
-
-    if (!_provider) {
-      _provider = new ethers.JsonRpcProvider(RPC_URL);
-    }
+    const abi = getContractAbi();
+    const provider = getProvider();
 
     const currentContractAddress = getContractAddress();
 
-    const nodeRestarted = _contract && await hasNodeRestarted(_provider);
+    const nodeRestarted = _contract && await hasNodeRestarted(provider);
     const addressChanged = _contract && _lastKnownContractAddress !== currentContractAddress;
 
     if (nodeRestarted || addressChanged) {
@@ -57,10 +65,13 @@ const getContract = async () => {
       if (!currentContractAddress) {
         throw new Error('CONTRACT_ADDRESS is not set in backend/.env');
       }
-      const wallet = new ethers.Wallet(process.env.PRIVATE_KEY, _provider);
+      if (!process.env.PRIVATE_KEY) {
+        throw new Error('PRIVATE_KEY is not set in backend/.env for signed blockchain operations');
+      }
+      const wallet = new ethers.Wallet(process.env.PRIVATE_KEY, provider);
       _contract = new ethers.Contract(currentContractAddress, abi, wallet);
       _lastKnownContractAddress = currentContractAddress;
-      const genesisBlock = await _provider.getBlock(0);
+      const genesisBlock = await provider.getBlock(0);
       if (genesisBlock) _lastKnownBlockHash = genesisBlock.hash;
     }
 
@@ -74,44 +85,35 @@ const getContract = async () => {
   }
 };
 
-// ── Service Functions (Multi-Election Aware) ──
-
-const createElectionOnChain = async (title) => {
+const getReadOnlyContract = async () => {
   try {
-    const contract = await getContract();
-    const tx = await contract.createElection(title);
-    const receipt = await tx.wait();
-
-    // Parse logs for ElectionCreated event to extract assigned electionId
-    let electionId = null;
-    for (const log of receipt.logs) {
-      try {
-        const parsed = contract.interface.parseLog(log);
-        if (parsed && parsed.name === 'ElectionCreated') {
-          electionId = Number(parsed.args.electionId);
-          break;
-        }
-      } catch {
-        // Not a matching event log
-      }
+    const currentContractAddress = getContractAddress();
+    if (!currentContractAddress) {
+      throw new Error('CONTRACT_ADDRESS is not set in backend/.env');
     }
 
-    // Fallback if log parsing didn't capture electionId: query total election count
-    if (electionId === null) {
-      const count = await contract.getElectionCount();
-      electionId = Number(count);
+    const provider = getProvider();
+    const nodeRestarted = _lastKnownContractAddress && await hasNodeRestarted(provider);
+    const addressChanged = _lastKnownContractAddress && _lastKnownContractAddress !== currentContractAddress;
+
+    if (nodeRestarted || addressChanged) {
+      _contract = null;
     }
 
-    return {
-      success: true,
-      txHash: receipt.hash,
-      electionId,
-    };
+    _lastKnownContractAddress = currentContractAddress;
+    const genesisBlock = await provider.getBlock(0);
+    if (genesisBlock) _lastKnownBlockHash = genesisBlock.hash;
+
+    return new ethers.Contract(currentContractAddress, getContractAbi(), provider);
   } catch (error) {
-    console.error('[BlockchainService] createElectionOnChain error:', error.message);
-    throw new Error('Blockchain createElection failed: ' + error.message);
+    _provider = null;
+    throw new Error(
+      `Blockchain service unavailable. Ensure the Hardhat node is running and CONTRACT_ADDRESS is set. (${error.message})`
+    );
   }
 };
+
+// ── Service Functions (Multi-Election Aware) ──
 
 const registerVoterOnChain = async (electionId, walletAddress) => {
   try {
@@ -186,7 +188,7 @@ const endElectionOnChain = async (electionId) => {
 
 const isVoterAuthorizedOnChain = async (electionId, walletAddress) => {
   try {
-    const contract = await getContract();
+    const contract = await getReadOnlyContract();
     const isRegistered = await contract.registeredVoters(Number(electionId), walletAddress);
     return isRegistered;
   } catch (error) {
@@ -197,7 +199,7 @@ const isVoterAuthorizedOnChain = async (electionId, walletAddress) => {
 
 const getElectionStatusOnChain = async (electionId) => {
   try {
-    const contract = await getContract();
+    const contract = await getReadOnlyContract();
     const [active, started] = await contract.getElectionStatus(Number(electionId));
     return { active, started };
   } catch (error) {
@@ -208,7 +210,7 @@ const getElectionStatusOnChain = async (electionId) => {
 
 const getCandidatesFromChain = async (electionId) => {
   try {
-    const contract = await getContract();
+    const contract = await getReadOnlyContract();
     const data = await contract.getCandidates(Number(electionId));
     return data.map((c) => ({
       id: Number(c.id),
@@ -223,7 +225,7 @@ const getCandidatesFromChain = async (electionId) => {
 
 const getWinnerFromChain = async (electionId) => {
   try {
-    const contract = await getContract();
+    const contract = await getReadOnlyContract();
     const winnerName = await contract.getWinner(Number(electionId));
     return winnerName;
   } catch (error) {
@@ -232,8 +234,24 @@ const getWinnerFromChain = async (electionId) => {
   }
 };
 
+const getElectionSuperAdminOnChain = async (electionId) => {
+  try {
+    const contract = await getReadOnlyContract();
+    const election = await contract.elections(Number(electionId));
+    const superAdmin = String(election.superAdmin || '').toLowerCase();
+
+    if (!superAdmin || superAdmin === ethers.ZeroAddress.toLowerCase()) {
+      throw new Error(`Election ${electionId} does not exist on-chain`);
+    }
+
+    return superAdmin;
+  } catch (error) {
+    console.error('[BlockchainService] getElectionSuperAdminOnChain error:', error.message);
+    throw new Error('Blockchain superAdmin retrieval failed: ' + error.message);
+  }
+};
+
 module.exports = {
-  createElectionOnChain,
   registerVoterOnChain,
   addCandidateOnChain,
   assignRegistrationVerifierOnChain,
@@ -244,4 +262,5 @@ module.exports = {
   getElectionStatusOnChain,
   getCandidatesFromChain,
   getWinnerFromChain,
+  getElectionSuperAdminOnChain,
 };

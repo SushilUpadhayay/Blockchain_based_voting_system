@@ -24,6 +24,10 @@ const electionSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    txHash: {
+      type: String,
+      trim: true,
+    },
     verifiers: [
       {
         type: String,

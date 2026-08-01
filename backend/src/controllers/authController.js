@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 const generateToken = require('../utils/generateToken');
 const { generateOTP, sendOTP, hashOTP, sendElectionCreatedEmail, sendVerifierRoleConfirmationEmail } = require('../services/otpService');
 const { generateNonce, verifySignature } = require('../services/walletService');
-const { assignRegistrationVerifierOnChain, createElectionOnChain } = require('../services/blockchainService');
+const { assignRegistrationVerifierOnChain, getElectionSuperAdminOnChain } = require('../services/blockchainService');
 const { checkAndRecordOtpRequest } = require('../services/otpLimitService');
 const { assertUserCanUseRole, getUserRoleKinds, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const { serializeSessionUserWithVerifierContacts } = require('../utils/userResponse');
@@ -1257,7 +1257,7 @@ const registerSuperAdminInit = async (req, res, next) => {
     await sendOTP({ email: cleanEmail, name: cleanName }, otp, 'Election Administrator registration');
 
     res.json({
-      message: 'OTP sent to your email. Verify to deploy election and complete registration.',
+      message: 'OTP sent to your email. Verify to create the election and complete registration.',
       email: cleanEmail,
       cooldownSeconds: rateLimitResult.nextCooldownSeconds,
     });
@@ -1266,19 +1266,19 @@ const registerSuperAdminInit = async (req, res, next) => {
   }
 };
 
-// @desc    Verify OTP, finalize Election Administrator registration, and deploy election on-chain
+// @desc    Verify OTP, then finalize Election Administrator registration using MetaMask-created election
 // @route   POST /api/auth/verify-superadmin-otp
 // @access  Public
 const verifySuperAdminOtp = async (req, res, next) => {
   try {
-    const { email, otp } = req.body;
+    const { email, otp, electionId: rawElectionId, txHash, superAdminWallet } = req.body;
 
     if (!email || !otp) {
       res.status(400);
       throw new Error('Email and OTP are required');
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = normalizeEmail(email);
     const record = await Otp.findOne({ email: cleanEmail, purpose: 'superadmin_registration' });
     if (!record || record.expiresAt < new Date()) {
       res.status(400);
@@ -1308,7 +1308,8 @@ const verifySuperAdminOtp = async (req, res, next) => {
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
     const cleanAddress = String(address || '').trim();
-    if (!cleanName || !cleanPhone || !cleanAddress || !hashedPassword || !walletAddress) {
+    const storedWallet = normalizeWallet(walletAddress);
+    if (!cleanName || !cleanPhone || !cleanAddress || !hashedPassword || !storedWallet) {
       res.status(400);
       throw new Error('Election Administrator registration session is missing required account details. Please restart registration.');
     }
@@ -1332,10 +1333,52 @@ const verifySuperAdminOtp = async (req, res, next) => {
       throw new Error('This email is already reserved as a Registration Verifier and cannot be used as an Election Administrator.');
     }
 
-    const walletOwner = await User.findOne({ walletAddress });
+    const walletOwner = await User.findOne({ walletAddress: storedWallet });
     if (walletOwner && walletOwner.email.toLowerCase() !== cleanEmail) {
       res.status(409);
       throw new Error('This wallet address is already linked to another registered email.');
+    }
+
+    const hasChainPayload = rawElectionId !== undefined || txHash !== undefined || superAdminWallet !== undefined;
+    if (!hasChainPayload) {
+      return res.json({
+        message: 'OTP verified. Create the election from MetaMask to finish registration.',
+        otpVerified: true,
+        requiresOnChainElection: true,
+        superAdminWallet: storedWallet,
+        electionTitle: cleanElectionDetails.title,
+      });
+    }
+
+    const electionId = Number(rawElectionId);
+    const cleanTxHash = String(txHash || '').trim();
+    const cleanSuperAdminWallet = normalizeWallet(superAdminWallet);
+
+    if (!Number.isInteger(electionId) || electionId < 1) {
+      res.status(400);
+      throw new Error('A valid on-chain electionId is required to finish registration.');
+    }
+
+    if (!cleanTxHash) {
+      res.status(400);
+      throw new Error('Transaction hash is required to persist the election.');
+    }
+
+    if (!cleanSuperAdminWallet || cleanSuperAdminWallet !== storedWallet) {
+      res.status(400);
+      throw new Error('Connected wallet does not match the verified Election Administrator wallet.');
+    }
+
+    const onChainSuperAdmin = await getElectionSuperAdminOnChain(electionId);
+    if (onChainSuperAdmin !== storedWallet) {
+      res.status(409);
+      throw new Error('On-chain superAdmin does not match the verified Election Administrator wallet.');
+    }
+
+    const existingElection = await Election.findOne({ electionId });
+    if (existingElection) {
+      res.status(409);
+      throw new Error('This on-chain election is already registered in MongoDB.');
     }
 
     // 1. Create or update User record without setting role='admin' directly (addElectionRole does this)
@@ -1347,7 +1390,7 @@ const verifySuperAdminOtp = async (req, res, next) => {
         phone: cleanPhone,
         address: cleanAddress,
         password: hashedPassword,
-        walletAddress,
+        walletAddress: storedWallet,
         adminRoles: [],
       });
     } else {
@@ -1355,23 +1398,21 @@ const verifySuperAdminOtp = async (req, res, next) => {
       user.phone = cleanPhone;
       user.address = cleanAddress;
       user.password = hashedPassword;
+      user.walletAddress = storedWallet;
     }
 
-    // 2. Deploy election on-chain
-    const onChainResult = await createElectionOnChain(cleanElectionDetails.title);
-    const electionId = onChainResult.electionId;
-
-    // 3. Add per-election superadmin role (promotes top-level user.role to 'admin' automatically)
+    // 2. Add per-election superadmin role (promotes top-level user.role to 'admin' automatically)
     user.addElectionRole(electionId, 'superadmin');
     await user.save();
 
-    // 4. Create Election document
+    // 3. Create Election document from the MetaMask-created on-chain election
     const inviteToken = crypto.randomBytes(16).toString('hex');
     const election = await Election.create({
       electionId,
       title: cleanElectionDetails.title,
       description: cleanElectionDetails.description,
-      superAdmin: walletAddress.toLowerCase(),
+      superAdmin: storedWallet,
+      txHash: cleanTxHash,
       verifiers: [],
       registrationPeriod: cleanElectionDetails.registrationPeriod,
       votingPeriod: cleanElectionDetails.votingPeriod,
@@ -1379,24 +1420,24 @@ const verifySuperAdminOtp = async (req, res, next) => {
       inviteToken,
     });
 
-    // 5. Clean up OTP session
+    // 4. Clean up OTP session
     await Otp.deleteOne({ _id: record._id });
 
-    // 6. Send Election Created confirmation email (fire-and-forget, non-blocking)
+    // 5. Send Election Created confirmation email (fire-and-forget, non-blocking)
     sendElectionCreatedEmail({
       email: user.email,
       name: user.name,
       electionTitle: election.title,
       electionId: election.electionId,
-      txHash: onChainResult.txHash,
+      txHash: cleanTxHash,
     }).catch((err) => console.error('[authController] sendElectionCreatedEmail failed:', err.message));
 
     res.status(201).json({
-      message: 'Election Administrator account created and election successfully deployed on-chain!',
+      message: 'Election Administrator account created and MetaMask election saved successfully!',
       ...(await serializeSessionUserWithVerifierContacts(user, electionId)),
       token: generateToken(user._id, user.role, user.walletAddress),
       electionId: election.electionId,
-      txHash: onChainResult.txHash,
+      txHash: cleanTxHash,
     });
   } catch (error) {
     next(error);
