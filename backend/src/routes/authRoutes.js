@@ -1,8 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const { 
-  registerInit, 
-  verifyRegisterOtp,
   loginUser, 
   adminLoginInit,
   verifyOtp, 
@@ -12,13 +10,12 @@ const {
   verifyVerifierOtp,
   registerSuperAdminInit,
   verifySuperAdminOtp,
-  getWalletNonce
+  getWalletNonce,
+  verifyLoginSignature
 } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
 const {
   validateNonceFetch,
-  validateRegisterInit,
-  validateVerifyRegisterOtp,
   validateLogin,
   validateAdminLogin,
   validateVerifyOtp,
@@ -28,12 +25,11 @@ const {
   validateVerifySuperAdminOtp,
   validateVerifyVoteOtp
 } = require('../middleware/validator');
-const { authLimiter, nonceLimiter, registrationLimiter } = require('../middleware/rateLimiter');
+const { authLimiter, nonceLimiter } = require('../middleware/rateLimiter');
 
 router.get('/nonce', nonceLimiter, validateNonceFetch, getWalletNonce);
-router.post('/register-init', registrationLimiter, authLimiter, validateRegisterInit, registerInit);
-router.post('/verify-register-otp', authLimiter, validateVerifyRegisterOtp, verifyRegisterOtp);
 router.post('/login', authLimiter, validateLogin, loginUser);
+router.post('/verify-signature', authLimiter, verifyLoginSignature);
 router.post('/admin-login', authLimiter, validateAdminLogin, adminLoginInit);
 router.post('/verify-otp', authLimiter, validateVerifyOtp, verifyOtp);
 
@@ -50,4 +46,3 @@ router.post('/register-superadmin-init', authLimiter, validateSuperAdminRegister
 router.post('/verify-superadmin-otp', authLimiter, validateVerifySuperAdminOtp, verifySuperAdminOtp);
 
 module.exports = router;
-

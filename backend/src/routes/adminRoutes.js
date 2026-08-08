@@ -2,21 +2,20 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
 const { isRegistrationVerifier } = require('../middleware/electionRole');
+const { validateRejectUser } = require('../middleware/validator');
 const {
-  getPendingUsers,
-  approveUser,
-  rejectUser,
-  blockUser,
-  getRegisteredUsers,
-  syncVoter,
-} = require('../controllers/adminController');
+  getRegistrations,
+  approveRegistration,
+  bulkApproveRegistrations,
+  rejectRegistration,
+  blockRegistration,
+} = require('../controllers/voterApprovalController');
 
-router.get('/elections/:electionId/pending-users', protect, isRegistrationVerifier, getPendingUsers);
-router.post('/elections/:electionId/approve/:id', protect, isRegistrationVerifier, approveUser);
-router.post('/elections/:electionId/reject/:id', protect, isRegistrationVerifier, rejectUser);
-router.post('/elections/:electionId/block/:id', protect, isRegistrationVerifier, blockUser);
-
-router.get('/elections/:electionId/registered-users', protect, isRegistrationVerifier, getRegisteredUsers);
-router.post('/elections/:electionId/sync-voter/:id', protect, isRegistrationVerifier, syncVoter);
+// Rule-based registration approval endpoints
+router.get('/elections/:electionId/registrations', protect, isRegistrationVerifier, getRegistrations);
+router.post('/elections/:electionId/registrations/bulk-approve', protect, isRegistrationVerifier, bulkApproveRegistrations);
+router.post('/elections/:electionId/registrations/:voterId/approve', protect, isRegistrationVerifier, approveRegistration);
+router.post('/elections/:electionId/registrations/:voterId/reject', protect, isRegistrationVerifier, validateRejectUser, rejectRegistration);
+router.post('/elections/:electionId/registrations/:voterId/block', protect, isRegistrationVerifier, blockRegistration);
 
 module.exports = router;

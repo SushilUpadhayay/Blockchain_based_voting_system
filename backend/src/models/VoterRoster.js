@@ -32,10 +32,16 @@ const voterRosterSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-    address: {
+    gender: {
       type: String,
       required: true,
       trim: true,
+    },
+    address: {
+      type: String,
+      required: false,
+      trim: true,
+      default: '',
     },
     invitationSent: {
       type: Boolean,
@@ -46,12 +52,53 @@ const voterRosterSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    invitationToken: {
+      type: String,
+      default: undefined,
+    },
+    tokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    tokenConsumedAt: {
+      type: Date,
+      default: null,
+    },
+    failedAttemptCount: {
+      type: Number,
+      default: 0,
+    },
+    matchResult: {
+      type: String,
+      enum: ['full_match', 'partial_match', 'manual_review', null],
+      default: null,
+    },
+    matchDetails: {
+      type: Object,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected', 'blocked', null],
+      default: 'pending',
+    },
+    rejectionReason: {
+      type: String,
+      default: null,
+    },
+    walletAddress: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      default: null,
+    },
   },
   { timestamps: true }
 );
 
 // Compound index to ensure an email is only imported once per election
 voterRosterSchema.index({ electionId: 1, email: 1 }, { unique: true });
+voterRosterSchema.index({ invitationToken: 1 }, { unique: true, sparse: true });
 
 const VoterRoster = mongoose.model('VoterRoster', voterRosterSchema);
 module.exports = VoterRoster;

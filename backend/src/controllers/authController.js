@@ -14,6 +14,20 @@ const { checkAndRecordOtpRequest } = require('../services/otpLimitService');
 const { assertUserCanUseRole, getUserRoleKinds, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const { serializeSessionUserWithVerifierContacts } = require('../utils/userResponse');
 
+// Simple RFC-5322-lite email validator used for early input checks.
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim());
+
+/**
+ * Returns true when a user has at least one election registration and
+ * ALL of them are in 'blocked' status — indicating a permanently banned voter.
+ * A user with no election registrations (e.g. an admin account) is NOT considered blocked.
+ */
+const hasOnlyBlockedVoterRegistrations = (user) => {
+  const elections = user.elections || [];
+  if (elections.length === 0) return false;
+  return elections.every((e) => e.status === 'blocked');
+};
+
 // NOTE: All OTP storage has been migrated to a dedicated MongoDB 'Otp' collection.
 // Security hardens added: OTP hashing (SHA-256), 60s resend cooldown, 
 // and rigorous 5-attempt locking.
@@ -34,394 +48,7 @@ const getWalletNonce = async (req, res, next) => {
   }
 };
 
-// @desc    Initialize registration (send OTP)
-// @route   POST /api/auth/register-init
-// @access  Public
-const registerInit = async (req, res, next) => {
-  try {
-    const { name, email, citizenshipNumber, dob, gender, address, employeeId, walletAddress, signature, message, inviteToken } = req.body;
-    const cleanEmail = normalizeEmail(email);
-    const cleanWallet = normalizeWallet(walletAddress);
-
-    if (!inviteToken) {
-      res.status(400);
-      throw new Error('Election invitation token is required for voter registration');
-    }
-
-    if (!cleanWallet) {
-      res.status(400);
-      throw new Error('Wallet address is required for registration');
-    }
-
-    if (!signature || !message) {
-      res.status(400);
-      throw new Error('Cryptographic signature and original verification message are required');
-    }
-
-    const election = await Election.findOne({ inviteToken });
-    if (!election) {
-      res.status(404);
-      throw new Error('Invalid or expired election invitation link');
-    }
-
-    if (election.status !== 'registration_open') {
-      res.status(400);
-      throw new Error(`Registration for "${election.title}" is not currently open.`);
-    }
-
-    const electionId = Number(election.electionId);
-    const roster = await VoterRoster.findOne({ electionId, email: cleanEmail });
-    if (!roster) {
-      res.status(403);
-      throw new Error('This email is not on the voter roster for this election.');
-    }
-
-    if (roster.citizenshipNumber && roster.citizenshipNumber !== String(citizenshipNumber).trim()) {
-      res.status(400);
-      throw new Error('Citizenship number does not match this election roster.');
-    }
-
-    if (roster.dateOfBirth && roster.dateOfBirth !== String(dob).trim()) {
-      res.status(400);
-      throw new Error('Date of birth does not match this election roster.');
-    }
-
-    if (roster.employeeId && roster.employeeId !== String(employeeId).trim()) {
-      res.status(400);
-      throw new Error('Employee ID does not match this election roster.');
-    }
-
-    // 1. Verify cryptographic proof of wallet ownership
-    await verifySignature(cleanWallet, signature, message);
-
-    // 2. Enforce one wallet, one identity
-    const walletOwner = await User.findOne({ walletAddress: cleanWallet });
-    if (walletOwner && walletOwner.email.toLowerCase() !== cleanEmail) {
-      res.status(409);
-      throw new Error(
-        'This wallet address is already linked to an existing account. ' +
-        'Each wallet can only be associated with one identity.'
-      );
-    }
-
-    // 3. Enforce one email, one role; voters may register for multiple elections as voters.
-    const existingUser = await User.findOne({ email: cleanEmail });
-    assertUserCanUseRole(existingUser, 'voter', res);
-
-    const idOwner = await User.findOne({ citizenshipNumber: String(citizenshipNumber).trim() });
-    if (idOwner && idOwner.email.toLowerCase() !== cleanEmail) {
-      res.status(409);
-      throw new Error('This citizenship number is already registered with another email.');
-    }
-
-    if (existingUser) {
-      if (existingUser.citizenshipNumber && existingUser.citizenshipNumber !== String(citizenshipNumber).trim()) {
-        res.status(409);
-        throw new Error('This email is already linked to a different citizenship number.');
-      }
-
-      const existingReg = existingUser.getElectionRegistration(electionId);
-      if (existingReg?.status === 'registered') {
-        res.status(400);
-        throw new Error('This email is already approved as a voter for this election.');
-      }
-      if (existingReg?.status === 'blocked') {
-        res.status(403);
-        throw new Error('This email is blocked from registering for this election.');
-      }
-    }
-
-    const purposeKey = `registration_${electionId}`;
-
-    // 4. Enforce OTP Rate Limiting
-    const rateLimitResult = await checkAndRecordOtpRequest(cleanEmail, purposeKey);
-    if (!rateLimitResult.allowed) {
-      if (rateLimitResult.errorType === 'lockout') {
-        const remainingMinutes = Math.ceil(rateLimitResult.remainingSeconds / 60);
-        return res.status(429).json({
-          message: `Too many registration attempts. Your account is locked out. Please try again in ${remainingMinutes} minutes.`,
-          remainingSeconds: rateLimitResult.remainingSeconds
-        });
-      } else {
-        return res.status(429).json({
-          message: `Please wait ${rateLimitResult.remainingSeconds} seconds before requesting a new OTP.`,
-          remainingSeconds: rateLimitResult.remainingSeconds
-        });
-      }
-    }
-
-    // Clean up any previous registration OTP for this email and election
-    await Otp.deleteMany({ email: cleanEmail, purpose: purposeKey });
-
-    // 5. Generate raw OTP, hash it, and store securely
-    const otp = generateOTP();
-    const hashedOtp = hashOTP(otp);
-
-    await Otp.create({
-      email: cleanEmail,
-      otp: hashedOtp,
-      purpose: purposeKey,
-      userData: {
-        name,
-        email: cleanEmail,
-        citizenshipNumber: String(citizenshipNumber).trim(),
-        dob,
-        gender,
-        address,
-        employeeId: String(employeeId).trim(),
-        walletAddress: cleanWallet,
-        electionId,
-        inviteToken,
-      },
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000), // 5 minutes expiration
-    });
-
-    // Send raw OTP via email
-    try {
-      await sendOTP({ email: cleanEmail, name }, otp, `registration (Election ${electionId})`);
-    } catch (err) {
-      console.error('Failed to send registration OTP:', err);
-      await Otp.deleteOne({ email: cleanEmail, purpose: purposeKey });
-      res.status(500);
-      throw new Error('Failed to send OTP email. Please verify your email address and try again.');
-    }
-
-    res.status(200).json({
-      message: 'OTP sent to your email. Please verify to complete registration.',
-      email: cleanEmail,
-      electionId,
-      cooldownSeconds: rateLimitResult.nextCooldownSeconds
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// @desc    Verify OTP and finalize registration
-// @route   POST /api/auth/verify-register-otp
-// @access  Public
-const verifyRegisterOtp = async (req, res, next) => {
-  try {
-    const { email, otp, inviteToken } = req.body;
-    const cleanEmail = normalizeEmail(email);
-
-    if (!email || !otp || !inviteToken) {
-      res.status(400);
-      throw new Error('Email, OTP, and election invitation token are required');
-    }
-
-    const election = await Election.findOne({ inviteToken });
-    if (!election) {
-      res.status(404);
-      throw new Error('Invalid or expired election invitation link');
-    }
-
-    const electionId = Number(election.electionId);
-    const purposeKey = `registration_${electionId}`;
-
-    // Check if locked out in OtpLimit
-    const limitDoc = await OtpLimit.findOne({ email: cleanEmail, purpose: purposeKey });
-    if (limitDoc && limitDoc.lockoutUntil && limitDoc.lockoutUntil > new Date()) {
-      const remainingMinutes = Math.ceil((limitDoc.lockoutUntil.getTime() - Date.now()) / (60 * 1000));
-      res.status(429);
-      throw new Error(`Your registration is locked out due to too many OTP requests. Please try again in ${remainingMinutes} minutes.`);
-    }
-
-    const record = await Otp.findOne({
-      email: cleanEmail,
-      purpose: purposeKey
-    });
-
-    if (!record) {
-      res.status(400);
-      throw new Error('Registration session expired or not found. Please register again.');
-    }
-
-    if (record.expiresAt < new Date()) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(401);
-      throw new Error('OTP expired. Please register again.');
-    }
-
-    if (record.attempts >= 5) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(403);
-      throw new Error('Too many failed attempts. Registration session locked.');
-    }
-
-    // Hash user input OTP to compare with hashed value in database
-    const hashedInput = hashOTP(otp);
-    if (record.otp !== hashedInput) {
-      record.attempts += 1;
-      await record.save();
-
-      if (record.attempts >= 5) {
-        await Otp.deleteOne({ _id: record._id });
-        res.status(403);
-        throw new Error('Too many failed attempts. Registration session locked.');
-      }
-      res.status(401);
-      throw new Error(`Invalid OTP. ${5 - record.attempts} attempts remaining.`);
-    }
-
-    if (record.userData?.inviteToken !== inviteToken || Number(record.userData?.electionId) !== electionId) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(400);
-      throw new Error('Registration session does not match this election invitation.');
-    }
-
-    const roster = await VoterRoster.findOne({ electionId, email: cleanEmail });
-    if (!roster) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(403);
-      throw new Error('This email is not on the voter roster for this election.');
-    }
-    if (roster.citizenshipNumber && roster.citizenshipNumber !== String(record.userData.citizenshipNumber).trim()) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(400);
-      throw new Error('Citizenship number does not match this election roster.');
-    }
-    if (roster.dateOfBirth && roster.dateOfBirth !== String(record.userData.dob).trim()) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(400);
-      throw new Error('Date of birth does not match this election roster.');
-    }
-    if (roster.employeeId && roster.employeeId !== String(record.userData.employeeId).trim()) {
-      await Otp.deleteOne({ _id: record._id });
-      res.status(400);
-      throw new Error('Employee ID does not match this election roster.');
-    }
-
-    // OTP is valid. Create or update voter identity, then update only this election registration.
-    let user = await User.findOne({ email: cleanEmail });
-    assertUserCanUseRole(user, 'voter', res);
-
-    const walletOwner = await User.findOne({ walletAddress: normalizeWallet(record.userData.walletAddress) });
-    if (walletOwner && walletOwner.email.toLowerCase() !== cleanEmail) {
-      res.status(409);
-      throw new Error('This wallet address is already linked to another email.');
-    }
-
-    const idOwner = await User.findOne({ citizenshipNumber: record.userData.citizenshipNumber });
-    if (idOwner && idOwner.email.toLowerCase() !== cleanEmail) {
-      res.status(409);
-      throw new Error('This citizenship number is already registered with another email.');
-    }
-
-    if (user) {
-      const existingReg = user.getElectionRegistration(electionId);
-      if (existingReg?.status === 'registered') {
-        res.status(400);
-        throw new Error('This email is already approved as a voter for this election.');
-      }
-      if (existingReg?.status === 'blocked') {
-        res.status(403);
-        throw new Error('This email is blocked from registering for this election.');
-      }
-
-      user.name = record.userData.name;
-      user.citizenshipNumber = record.userData.citizenshipNumber;
-      user.dob = record.userData.dob;
-      user.gender = record.userData.gender;
-      user.address = record.userData.address;
-      user.employeeId = record.userData.employeeId;
-      user.walletAddress = record.userData.walletAddress;
-    } else {
-      user = new User({
-        ...record.userData,
-        role: 'user',
-        documentPath: 'pending_upload',
-      });
-    }
-
-    user.setElectionRegistration(electionId, {
-      status: 'pending',
-      rejectionReason: null,
-      approvedBy: null,
-      approvedAt: null,
-    });
-
-    await user.save();
-
-    await VoterRoster.updateOne(
-      { _id: roster._id },
-      { registeredUserId: user._id }
-    );
-
-    // Delete OTP record immediately upon successful verification
-    await Otp.deleteOne({ _id: record._id });
-
-    const userData = await serializeSessionUserWithVerifierContacts(user, electionId);
-
-    res.status(201).json({
-      ...userData,
-      token: generateToken(user._id, user.role, user.walletAddress),
-      message: 'Registration successful. Please proceed to upload your ID document.',
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// Helper for email validation
-const isValidEmail = (email) => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
-};
-
-const hasOnlyBlockedVoterRegistrations = (user) => {
-  const registrations = user?.elections || [];
-  return user?.role === 'user' && registrations.length > 0 && registrations.every((entry) => entry.status === 'blocked');
-};
-
-const getRequiredElectionDetails = (electionDetails, res) => {
-  const title = String(electionDetails?.title || '').trim();
-  const description = String(electionDetails?.description || '').trim();
-  const registrationStart = electionDetails?.registrationPeriod?.startDate;
-  const registrationEnd = electionDetails?.registrationPeriod?.endDate;
-  const votingStart = electionDetails?.votingPeriod?.startDate;
-  const votingEnd = electionDetails?.votingPeriod?.endDate;
-
-  if (!title || !description || !registrationStart || !registrationEnd || !votingStart || !votingEnd) {
-    res.status(400);
-    throw new Error('Election title, description, registration dates, and election dates are all required');
-  }
-
-  const registrationStartDate = new Date(registrationStart);
-  const registrationEndDate = new Date(registrationEnd);
-  const votingStartDate = new Date(votingStart);
-  const votingEndDate = new Date(votingEnd);
-
-  if ([registrationStartDate, registrationEndDate, votingStartDate, votingEndDate].some((date) => Number.isNaN(date.getTime()))) {
-    res.status(400);
-    throw new Error('Registration and election dates must be valid dates');
-  }
-
-  if (registrationEndDate <= registrationStartDate) {
-    res.status(400);
-    throw new Error('Registration end date must be after the start date');
-  }
-
-  if (votingEndDate <= votingStartDate) {
-    res.status(400);
-    throw new Error('Election end date must be after the start date');
-  }
-
-  return {
-    title,
-    description,
-    registrationPeriod: {
-      startDate: registrationStartDate,
-      endDate: registrationEndDate,
-    },
-    votingPeriod: {
-      startDate: votingStartDate,
-      endDate: votingEndDate,
-    },
-  };
-};
-
-// @desc    Request OTP for Login
+// @desc    Request OTP for Login — Step 1: validate user and return wallet challenge
 // @route   POST /api/auth/login
 // @access  Public
 const loginUser = async (req, res, next) => {
@@ -443,7 +70,7 @@ const loginUser = async (req, res, next) => {
     const roleKinds = getUserRoleKinds(user);
     if (!roleKinds.includes('voter')) {
       res.status(401);
-      throw new Error('This email is not registered as a voter. Use Admin / Verifier login.');
+      throw new Error('This email is not registered as a voter.');
     }
 
     if (hasOnlyBlockedVoterRegistrations(user)) {
@@ -453,23 +80,75 @@ const loginUser = async (req, res, next) => {
 
     if (!user.walletAddress) {
       res.status(400);
-      throw new Error('Wallet not linked');
+      throw new Error('No wallet linked to this account. Please contact the election administrator.');
     }
 
-    // Enforce rate-limit lockout and 60-second resend cooldown (only if there was at least one verification attempt)
-    // Enforce OTP Rate Limiting
+    // Generate a wallet signature challenge but do NOT send OTP yet.
+    // OTP is only sent after wallet signature is verified in POST /auth/verify-signature.
+    const walletAddress = user.walletAddress;
+    const nonceObj = await generateNonce(walletAddress);
+    const signMessage = nonceObj.message;
+
+    res.json({
+      message: 'Please sign the challenge with your registered wallet to continue.',
+      email: user.email,
+      requireSignature: true,
+      walletAddress,
+      signMessage,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Verify wallet signature — Step 2: verify sig then send OTP
+// @route   POST /api/auth/verify-signature
+// @access  Public
+const verifyLoginSignature = async (req, res, next) => {
+  try {
+    const { email, signature, message } = req.body;
+
+    if (!email || !signature || !message) {
+      res.status(400);
+      throw new Error('Email, signature, and message are required');
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) {
+      res.status(401);
+      throw new Error('User not found.');
+    }
+
+    if (hasOnlyBlockedVoterRegistrations(user)) {
+      res.status(403);
+      throw new Error('This voter account is blocked and cannot log in.');
+    }
+
+    if (!user.walletAddress) {
+      res.status(400);
+      throw new Error('No wallet linked to this account.');
+    }
+
+    // Verify the signature cryptographically on the backend
+    const isValid = await verifySignature(user.walletAddress, signature, message);
+    if (!isValid) {
+      res.status(401);
+      throw new Error('Wallet signature verification failed. The wallet does not match your registered account.');
+    }
+
+    // Wallet verified — now enforce OTP rate limiting and send OTP
     const rateLimitResult = await checkAndRecordOtpRequest(email, 'login');
     if (!rateLimitResult.allowed) {
       if (rateLimitResult.errorType === 'lockout') {
         const remainingMinutes = Math.ceil(rateLimitResult.remainingSeconds / 60);
         return res.status(429).json({
           message: `Too many OTP requests. Your account is locked out. Please try again in ${remainingMinutes} minutes.`,
-          remainingSeconds: rateLimitResult.remainingSeconds
+          remainingSeconds: rateLimitResult.remainingSeconds,
         });
       } else {
         return res.status(429).json({
           message: `Please wait ${rateLimitResult.remainingSeconds} seconds before requesting a new OTP.`,
-          remainingSeconds: rateLimitResult.remainingSeconds
+          remainingSeconds: rateLimitResult.remainingSeconds,
         });
       }
     }
@@ -477,7 +156,7 @@ const loginUser = async (req, res, next) => {
     // Clean up any previous login OTP for this email
     await Otp.deleteMany({ email: email.toLowerCase(), purpose: 'login' });
 
-    // Generate, hash and save secure OTP
+    // Generate, hash, and save secure OTP
     const otp = generateOTP();
     const hashedOtp = hashOTP(otp);
 
@@ -485,13 +164,10 @@ const loginUser = async (req, res, next) => {
       email: email.toLowerCase(),
       otp: hashedOtp,
       purpose: 'login',
-      userData: {
-        loginType: 'voter',
-      },
+      userData: { loginType: 'voter' },
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
 
-    // Send raw OTP via email
     try {
       await sendOTP(user, otp, 'login');
     } catch (err) {
@@ -501,24 +177,10 @@ const loginUser = async (req, res, next) => {
       throw new Error('Failed to send login OTP email. Please try again later.');
     }
 
-    let requireSignature = false;
-    let walletAddress = null;
-    let signMessage = null;
-
-    if (user.walletAddress) {
-      requireSignature = true;
-      walletAddress = user.walletAddress;
-      const nonceObj = await generateNonce(walletAddress);
-      signMessage = nonceObj.message;
-    }
-
     res.json({
       message: 'OTP sent successfully to your email',
       email: user.email,
-      requireSignature,
-      walletAddress,
-      signMessage,
-      cooldownSeconds: rateLimitResult.nextCooldownSeconds
+      cooldownSeconds: rateLimitResult.nextCooldownSeconds,
     });
   } catch (error) {
     next(error);
@@ -613,7 +275,12 @@ const verifyOtp = async (req, res, next) => {
         res.status(400);
         throw new Error('Cryptographic wallet signature and verification message are required for login.');
       }
-      await verifySignature(user.walletAddress, signature, message);
+      const { ethers } = require('ethers');
+      const recoveredAddress = ethers.verifyMessage(message, signature);
+      if (recoveredAddress.toLowerCase() !== user.walletAddress.toLowerCase()) {
+        res.status(401);
+        throw new Error('Wallet signature mismatch. Connected wallet does not match registered account.');
+      }
     }
 
     // Clear verification session immediately upon success
@@ -1160,19 +827,64 @@ const verifyVerifierOtp = async (req, res, next) => {
   }
 };
 
+const getRequiredElectionDetails = (electionDetails, res) => {
+  if (!electionDetails) {
+    if (res) res.status(400);
+    throw new Error('Election configuration details are required');
+  }
+
+  const title = String(electionDetails.title || '').trim();
+  const description = String(electionDetails.description || '').trim();
+  const registrationPeriod = electionDetails.registrationPeriod || {};
+  const votingPeriod = electionDetails.votingPeriod || {};
+
+  if (!title) {
+    if (res) res.status(400);
+    throw new Error('Election title is required');
+  }
+
+  if (!description) {
+    if (res) res.status(400);
+    throw new Error('Election description is required');
+  }
+
+  if (!registrationPeriod.startDate || !registrationPeriod.endDate) {
+    if (res) res.status(400);
+    throw new Error('Registration start and end dates are required');
+  }
+
+  if (!votingPeriod.startDate || !votingPeriod.endDate) {
+    if (res) res.status(400);
+    throw new Error('Election start and end dates are required');
+  }
+
+  return {
+    title,
+    description,
+    registrationPeriod: {
+      startDate: new Date(registrationPeriod.startDate),
+      endDate: new Date(registrationPeriod.endDate),
+    },
+    votingPeriod: {
+      startDate: new Date(votingPeriod.startDate),
+      endDate: new Date(votingPeriod.endDate),
+    },
+  };
+};
+
 // @desc    Initialize Election Administrator self-registration & election wizard (sends OTP)
 // @route   POST /api/auth/register-superadmin-init
 // @access  Public
 const registerSuperAdminInit = async (req, res, next) => {
   try {
-    const { name, email, phone, address, password, walletAddress, signature, message, electionDetails } = req.body;
+    const { name, email, phone, organizationName, password, walletAddress, signature, message, electionDetails } = req.body;
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
-    const cleanAddress = String(address || '').trim();
+    const cleanOrgName = String(organizationName || '').trim();
 
-    if (!cleanName || !email || !cleanPhone || !cleanAddress || !password || !walletAddress || !signature || !message) {
+    if (!cleanName || !email || !cleanPhone || !cleanOrgName || !password || !walletAddress || !signature || !message) {
       res.status(400);
-      throw new Error('Name, email, phone, address, password, wallet address, signature, and message are required');
+      throw new Error('Name, email, phone, organization name, password, wallet address, signature, and message are required');
     }
 
     const cleanElectionDetails = getRequiredElectionDetails(electionDetails, res);
@@ -1246,7 +958,7 @@ const registerSuperAdminInit = async (req, res, next) => {
         name: cleanName,
         email: cleanEmail,
         phone: cleanPhone,
-        address: cleanAddress,
+        organizationName: cleanOrgName,
         hashedPassword,
         walletAddress: cleanWallet,
         electionDetails: cleanElectionDetails,
@@ -1304,12 +1016,12 @@ const verifySuperAdminOtp = async (req, res, next) => {
       throw new Error(`Invalid OTP. ${5 - record.attempts} attempts remaining.`);
     }
 
-    const { name, phone, address, hashedPassword, walletAddress, electionDetails } = record.userData;
+    const { name, phone, organizationName, hashedPassword, walletAddress, electionDetails } = record.userData;
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
-    const cleanAddress = String(address || '').trim();
+    const cleanOrgName = String(organizationName || '').trim();
     const storedWallet = normalizeWallet(walletAddress);
-    if (!cleanName || !cleanPhone || !cleanAddress || !hashedPassword || !storedWallet) {
+    if (!cleanName || !cleanPhone || !cleanOrgName || !hashedPassword || !storedWallet) {
       res.status(400);
       throw new Error('Election Administrator registration session is missing required account details. Please restart registration.');
     }
@@ -1388,7 +1100,7 @@ const verifySuperAdminOtp = async (req, res, next) => {
         name: cleanName,
         email: cleanEmail,
         phone: cleanPhone,
-        address: cleanAddress,
+        organizationName: cleanOrgName,
         password: hashedPassword,
         walletAddress: storedWallet,
         adminRoles: [],
@@ -1396,7 +1108,7 @@ const verifySuperAdminOtp = async (req, res, next) => {
     } else {
       user.name = cleanName;
       user.phone = cleanPhone;
-      user.address = cleanAddress;
+      user.organizationName = cleanOrgName;
       user.password = hashedPassword;
       user.walletAddress = storedWallet;
     }
@@ -1446,9 +1158,8 @@ const verifySuperAdminOtp = async (req, res, next) => {
 
 module.exports = {
   getWalletNonce,
-  registerInit,
-  verifyRegisterOtp,
   loginUser,
+  verifyLoginSignature,
   adminLoginInit,
   verifyOtp,
   requestVoteOTP,

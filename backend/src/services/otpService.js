@@ -130,7 +130,7 @@ If you still wish to participate, please complete the registration process again
 const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, inviteToken, registrationDeadline }) => {
   try {
     const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
-    const inviteUrl = `${frontendOrigin}/register?token=${inviteToken}`;
+    const inviteUrl = `${frontendOrigin}/register/${inviteToken}`;
     const recipientName = fullName || 'Voter';
     const deadlineHtml = registrationDeadline
       ? `<p style="background-color:#fff7ed;border-left:4px solid #f97316;padding:10px 14px;border-radius:4px;font-size:13px;color:#7c2d12;margin:16px 0;">
@@ -150,11 +150,11 @@ const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, invit
           ${deadlineHtml}
           <p><strong>How to register:</strong></p>
           <ol style="font-size: 14px; line-height: 1.8; color: #374151;">
-            <li>Click the button below to open the registration form</li>
-            <li>Upload a photo of your citizenship document</li>
-            <li>Connect your MetaMask wallet to link your identity</li>
-            <li>Submit your application — a Voter Verifier will review it</li>
-            <li>Once approved, you'll receive an email and can log in to vote</li>
+            <li>Click the button below to open your personal registration form</li>
+            <li>Enter your voter information to match against the election roster</li>
+            <li>Connect your Web3 wallet and cryptographically sign your identity</li>
+            <li>Submit your application — a Registration Verifier will review it</li>
+            <li>Once approved, you will be authorized on-chain and can cast your vote</li>
           </ol>
           <div style="text-align: center; margin: 30px 0;">
             <a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Register for Election</a>
@@ -162,7 +162,7 @@ const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, invit
           <p>Or copy and paste this link into your browser:</p>
           <p style="word-break: break-all; color: #6366F1;"><a href="${inviteUrl}">${inviteUrl}</a></p>
           <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
-          <p style="font-size: 12px; color: #888; text-align: center;">This invitation is unique to your email. Do not forward this link.</p>
+          <p style="font-size: 12px; color: #888; text-align: center;">This invitation link is unique to you. Do not forward this link.</p>
         </div>
       `,
     };

@@ -4,7 +4,6 @@ const {
   createElection,
   getElections,
   getElectionById,
-  getElectionByToken,
   getVerifierInviteByToken,
   getSetupSummary,
   uploadVoterRoster,
@@ -24,11 +23,9 @@ const { uploadCandidatePhoto, uploadRosterExcel } = require('../middleware/uploa
 
 router.post('/', protect, createElection);
 router.get('/', getElections);
-router.get('/by-token/:inviteToken', getElectionByToken);
 router.get('/verifier-invite/:token', getVerifierInviteByToken);
 router.get('/:electionId/setup-summary', protect, isSuperAdmin, getSetupSummary);
 router.get('/:electionId', getElectionById);
-
 
 router.post('/:electionId/roster/upload', protect, isSuperAdmin, uploadRosterExcel, uploadVoterRoster);
 router.post('/:electionId/open-registration', protect, isSuperAdmin, openRegistration);

@@ -28,8 +28,13 @@ const ElectionPortal = () => {
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
+    // If voter belongs to an ended election, isolate them to the read-only results view
+    if (user && user.role !== 'admin' && user.electionSchedule?.status === 'ended' && user.electionId) {
+      navigate(`/elections/${user.electionId}/results`, { replace: true });
+      return;
+    }
     fetchElections();
-  }, []);
+  }, [user, navigate]);
 
   const fetchElections = async () => {
     try {
@@ -236,14 +241,7 @@ const ElectionPortal = () => {
                       </button>
                     )}
 
-                    {election.inviteToken && election.status === 'registration_open' && (
-                      <a
-                        href={`/register?token=${election.inviteToken}`}
-                        className="w-full bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 border border-blue-200"
-                      >
-                        Registration Invite Link <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+
                   </div>
                 </div>
               );

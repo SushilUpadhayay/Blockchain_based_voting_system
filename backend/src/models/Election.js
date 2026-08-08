@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const crypto = require('crypto');
 
 const electionSchema = new mongoose.Schema(
   {
@@ -47,12 +46,6 @@ const electionSchema = new mongoose.Schema(
       type: String,
       enum: ['draft', 'registration_open', 'voting_active', 'ended'],
       default: 'draft',
-    },
-    inviteToken: {
-      type: String,
-      required: true,
-      unique: true,
-      default: () => crypto.randomBytes(16).toString('hex'),
     },
   },
   { timestamps: true }

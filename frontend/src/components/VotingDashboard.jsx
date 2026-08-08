@@ -1,14 +1,146 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import API from '../api/api';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useVoting } from '../context/VotingContext';
 import CandidateCard from './CandidateCard';
 import {
   Wallet, RefreshCw, AlertTriangle, ServerCrash,
-  LogOut, Trophy, ArrowLeft,
+  Trophy, UserCheck, UserRound, Building2, Mail, Phone, ShieldCheck, HelpCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROUTES } from '../constants';
 import { getAssetUrl } from '../utils/assetUrl';
+
+const getPhoneHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
+
+const AdminContactPanel = ({ contacts }) => {
+  const adminContacts = Array.isArray(contacts) ? contacts : [];
+  if (adminContacts.length === 0) return null;
+
+  return (
+    <div
+      className="p-5 rounded-2xl border text-left shadow-sm transition-all"
+      style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}
+    >
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-black/5 dark:border-white/10">
+        <UserCheck className="w-4 h-4 text-purple-600" />
+        <h3 className="text-xs font-bold uppercase tracking-wider opacity-70" style={{ color: 'var(--text-color)' }}>
+          Election Administrator Contact
+        </h3>
+      </div>
+
+      <div className="space-y-4">
+        {adminContacts.map((admin, index) => (
+          <div
+            key={admin._id || admin.email || index}
+            className={`flex items-start gap-3 ${index > 0 ? 'pt-3 border-t border-black/5 dark:border-white/10' : ''}`}
+          >
+            <div className="w-9 h-9 rounded-full bg-purple-100 dark:bg-purple-950 flex items-center justify-center flex-shrink-0">
+              <UserRound className="w-4 h-4 text-purple-700 dark:text-purple-300" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-sm truncate" style={{ color: 'var(--text-color)' }}>
+                {admin.name || 'Election Administrator'}
+              </p>
+              {admin.organizationName && (
+                <p className="text-xs opacity-75 font-medium flex items-center gap-1 mt-0.5" style={{ color: 'var(--text-color)' }}>
+                  <Building2 className="w-3.5 h-3.5 text-purple-500 flex-shrink-0" /> {admin.organizationName}
+                </p>
+              )}
+              <div className="mt-2 space-y-1 text-xs">
+                {admin.email && (
+                  <a
+                    href={`mailto:${admin.email}`}
+                    className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                  >
+                    <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span className="break-all">{admin.email}</span>
+                  </a>
+                )}
+                {admin.phone ? (
+                  <a
+                    href={getPhoneHref(admin.phone)}
+                    className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                  >
+                    <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{admin.phone}</span>
+                  </a>
+                ) : (
+                  <div className="flex items-center gap-2 opacity-50" style={{ color: 'var(--text-color)' }}>
+                    <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>Phone not provided</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const VerifierContactPanel = ({ contacts }) => {
+  const verifierContacts = Array.isArray(contacts) ? contacts : [];
+  if (verifierContacts.length === 0) return null;
+
+  return (
+    <div
+      className="p-5 rounded-2xl border text-left shadow-sm transition-all"
+      style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}
+    >
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-black/5 dark:border-white/10">
+        <ShieldCheck className="w-4 h-4 text-indigo-600" />
+        <h3 className="text-xs font-bold uppercase tracking-wider opacity-70" style={{ color: 'var(--text-color)' }}>
+          Registration Verifier Contact
+        </h3>
+      </div>
+
+      <div className="space-y-4">
+        {verifierContacts.map((verifier, index) => (
+          <div
+            key={verifier._id || verifier.email || index}
+            className={`flex items-start gap-3 ${index > 0 ? 'pt-3 border-t border-black/5 dark:border-white/10' : ''}`}
+          >
+            <div className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-950 flex items-center justify-center flex-shrink-0">
+              <UserRound className="w-4 h-4 text-indigo-700 dark:text-indigo-300" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-sm truncate" style={{ color: 'var(--text-color)' }}>
+                {verifier.name || 'Registration Verifier'}
+              </p>
+              <div className="mt-2 space-y-1 text-xs">
+                {verifier.email && (
+                  <a
+                    href={`mailto:${verifier.email}`}
+                    className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                  >
+                    <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span className="break-all">{verifier.email}</span>
+                  </a>
+                )}
+                {verifier.phone ? (
+                  <a
+                    href={getPhoneHref(verifier.phone)}
+                    className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                  >
+                    <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{verifier.phone}</span>
+                  </a>
+                ) : (
+                  <div className="flex items-center gap-2 opacity-50" style={{ color: 'var(--text-color)' }}>
+                    <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>Phone not provided</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 const VotingDashboard = () => {
   const { electionId: routeElectionId } = useParams();
@@ -30,7 +162,15 @@ const VotingDashboard = () => {
     winner,
     vote,
   } = useVoting();
-  const { logout } = useAuth();
+  const { user } = useAuth();
+
+  // Election metadata (title, description)
+  const [electionInfo, setElectionInfo] = useState(null);
+  useEffect(() => {
+    API.get(`/elections/${electionId}`)
+      .then(res => setElectionInfo(res.data))
+      .catch(() => setElectionInfo(null));
+  }, [electionId]);
 
   // Reload election-specific data when electionId or wallet changes
   useEffect(() => {
@@ -39,14 +179,16 @@ const VotingDashboard = () => {
     }
   }, [currentAccount, electionId]);
 
+  // Derive organization name from admin contacts on the user session
+  const orgName = (() => {
+    const contacts = user?.adminContacts;
+    if (Array.isArray(contacts) && contacts.length > 0) return contacts[0].organizationName || null;
+    return null;
+  })();
+
   const electionEnded = electionStatus.started && !electionStatus.active;
   const totalVotes = candidates.reduce((sum, c) => sum + Number(c.voteCount), 0);
   const sortedCandidates = [...candidates].sort((a, b) => Number(b.voteCount) - Number(a.voteCount));
-
-  const handleLogout = () => {
-    logout();
-    navigate(ROUTES.LOGIN);
-  };
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
@@ -83,22 +225,19 @@ const VotingDashboard = () => {
       {/* ── Main ── */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 lg:p-8">
 
-        {/* Back to Portal */}
-        <button
-          onClick={() => navigate('/elections')}
-          className="inline-flex items-center gap-2 text-sm font-medium mb-6 opacity-70 hover:opacity-100 transition-opacity"
-          style={{ color: 'var(--text-color)' }}
-        >
-          <ArrowLeft className="w-4 h-4" /> Back to Election Portal
-        </button>
-
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
           <div>
             <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-color)' }}>
-              Blockchain Ballot — Election #{electionId}
+              {electionInfo?.title || `Election #${electionId}`}
             </h1>
-            <p className="opacity-70" style={{ color: 'var(--text-color)' }}>
+            {orgName && (
+              <p className="text-sm font-semibold opacity-80 flex items-center gap-1.5 mb-0.5" style={{ color: 'var(--text-color)' }}>
+                <Building2 className="w-4 h-4 text-indigo-500" />
+                {orgName}
+              </p>
+            )}
+            <p className="opacity-60 text-sm" style={{ color: 'var(--text-color)' }}>
               Your vote is anonymous, transparent, and immutable.
             </p>
           </div>
@@ -130,15 +269,6 @@ const VotingDashboard = () => {
               style={{ backgroundColor: 'var(--card-bg)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
             >
               <RefreshCw className={`w-5 h-5 ${isLoading ? 'animate-spin' : ''}`} />
-            </button>
-
-            <button
-              onClick={handleLogout}
-              title="Logout"
-              className="p-2 opacity-70 hover:opacity-100 hover:text-red-600 rounded-lg transition-colors border shadow-sm"
-              style={{ backgroundColor: 'var(--card-bg)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
-            >
-              <LogOut className="w-5 h-5" />
             </button>
           </div>
         </div>
@@ -270,9 +400,27 @@ const VotingDashboard = () => {
             ))}
           </div>
         )}
+
+        {/* ── Responsible Personnel Contacts Footer ── */}
+        <div className="mt-14 pt-8 border-t space-y-6" style={{ borderColor: 'var(--border-color)' }}>
+          <div className="text-center sm:text-left">
+            <h2 className="text-base font-extrabold flex items-center justify-center sm:justify-start gap-2" style={{ color: 'var(--text-color)' }}>
+              <HelpCircle className="w-5 h-5 text-indigo-600" /> Need Help or Support?
+            </h2>
+            <p className="text-xs opacity-75 mt-0.5" style={{ color: 'var(--text-color)' }}>
+              Contact the responsible election personnel below if you experience issues with your registration or voting.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <AdminContactPanel contacts={user?.adminContacts} />
+            <VerifierContactPanel contacts={user?.verifierContacts} />
+          </div>
+        </div>
       </main>
     </div>
   );
 };
 
 export default VotingDashboard;
+

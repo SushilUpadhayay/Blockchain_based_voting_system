@@ -26,7 +26,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useVoting } from '../context/VotingContext';
 import API from '../api/api';
-import Navbar from '../components/Navbar';
 
 const ElectionSetup = () => {
   const { electionId: routeElectionId } = useParams();
@@ -179,7 +178,6 @@ const ElectionSetup = () => {
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--bg-color)' }}>
-        <Navbar />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-10 h-10 animate-spin text-indigo-600" />
         </div>
@@ -193,19 +191,9 @@ const ElectionSetup = () => {
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
-      <Navbar />
-
       <main className="flex-1 max-w-6xl w-full mx-auto p-6 lg:p-8 space-y-8">
         {/* Navigation Breadcrumb */}
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => navigate(`/elections/${electionId}/admin`)}
-            className="inline-flex items-center gap-2 text-sm font-medium opacity-70 hover:opacity-100 transition-opacity"
-            style={{ color: 'var(--text-color)' }}
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to Admin Console
-          </button>
-
+        <div className="flex items-center justify-end">
           <div className="flex items-center gap-3">
             <button
               onClick={handleSync}
@@ -360,49 +348,67 @@ const ElectionSetup = () => {
                 </span>
               </div>
 
-              {/* Required format info box */}
-              <div className="mb-4 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40">
+              {/* Required format info box — non-scrollable responsive layout */}
+              <div className="mb-4 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40">
                 <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 mb-2 flex items-center gap-1.5">
                   <FileSpreadsheet className="w-3.5 h-3.5" /> Required Excel Format — all 6 columns mandatory
                 </p>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[10px] border-collapse">
-                    <thead>
-                      <tr className="bg-indigo-100 dark:bg-indigo-900/50">
-                        {['email', 'Full Name', 'Employee ID', 'Citizenship Number', 'Date of Birth', 'Address'].map(col => (
-                          <th key={col} className="px-2 py-1 text-left font-bold text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700 whitespace-nowrap">{col}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="opacity-60">
-                        {['voter@org.np', 'Ram Prasad Shrestha', 'EMP-2024-001', '1234-5678', '1990-04-15', 'Kathmandu, Nepal'].map((ex, i) => (
-                          <td key={i} className="px-2 py-1 border border-indigo-200 dark:border-indigo-700 italic" style={{ color: 'var(--text-color)' }}>{ex}</td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {[
+                    { label: 'Full Name', example: 'Ram Prasad Shrestha' },
+                    { label: 'Email', example: 'voter@org.np' },
+                    { label: 'Employee ID', example: 'EMP-2024-001' },
+                    { label: 'Citizenship Number', example: '1234-5678' },
+                    { label: 'Date of Birth', example: '1990-04-15 (YYYY-MM-DD)' },
+                    { label: 'Gender', example: 'Male / Female / Other' },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="p-2 rounded-lg bg-indigo-100/70 dark:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-700/60"
+                    >
+                      <span className="font-bold text-indigo-900 dark:text-indigo-200 block text-[11px]">
+                        {item.label}
+                      </span>
+                      <span className="text-[10px] text-indigo-700 dark:text-indigo-300 italic truncate block">
+                        {item.example}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                <p className="text-[10px] text-indigo-600 dark:text-indigo-400 mt-2">
-                  ⚠ Column names must match exactly (case-sensitive). Date of Birth must be <strong>YYYY-MM-DD</strong>. All rows must have all six fields — any row with a missing or invalid field will reject the entire upload.
+
+                <p className="text-[10px] text-indigo-600 dark:text-indigo-400 mt-2.5 leading-relaxed">
+                  ⚠ All six columns are mandatory and must follow the above order (Left to right). Date of Birth must be <strong>YYYY-MM-DD</strong>. Any row missing a required field will reject the entire upload.
                 </p>
               </div>
 
-              <form onSubmit={handleRosterUpload} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold mb-1" style={{ color: 'var(--text-color)' }}>Excel Roster File (.xlsx / .xls)</label>
-                  <input
-                    type="file" accept=".xlsx, .xls" onChange={(e) => { setRosterFile(e.target.files[0]); setRosterRowErrors([]); }}
-                    className="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:bg-indigo-50 file:text-indigo-700"
-                  />
+              {hasRoster ? (
+                <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-xs">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    A voter roster has already been imported for this election.
+                  </div>
+                  <p className="text-xs opacity-90 leading-relaxed">
+                    Imported <strong>{setupSummary.rosterCount}</strong> voter(s). Roster uploads are locked for this election to preserve official roster integrity.
+                  </p>
                 </div>
-                <button
-                  type="submit" disabled={submitting || contextLoading || !rosterFile}
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs transition-all disabled:opacity-50 mt-2"
-                >
-                  {submitting ? 'Importing Roster...' : 'Import Voter Roster'}
-                </button>
-              </form>
+              ) : (
+                <form onSubmit={handleRosterUpload} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: 'var(--text-color)' }}>Excel Roster File (.xlsx / .xls)</label>
+                    <input
+                      type="file" accept=".xlsx, .xls" onChange={(e) => { setRosterFile(e.target.files[0]); setRosterRowErrors([]); }}
+                      className="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:bg-indigo-50 file:text-indigo-700"
+                    />
+                  </div>
+                  <button
+                    type="submit" disabled={submitting || contextLoading || !rosterFile}
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs transition-all disabled:opacity-50 mt-2"
+                  >
+                    {submitting ? 'Importing Roster...' : 'Import Voter Roster'}
+                  </button>
+                </form>
+              )}
 
               {/* Per-row validation errors */}
               {rosterRowErrors.length > 0 && (
@@ -524,10 +530,7 @@ const ElectionSetup = () => {
                   <span className="opacity-60">Roster Count:</span>
                   <span className="font-bold">{setupSummary?.rosterCount} voters</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="opacity-60">Registration Token:</span>
-                  <span className="font-mono text-[10px] text-indigo-600">{setupSummary?.inviteToken}</span>
-                </div>
+
               </div>
             </div>
 

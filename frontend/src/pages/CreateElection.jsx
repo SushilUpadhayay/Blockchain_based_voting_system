@@ -2,11 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft,
   User,
   Mail,
   Phone,
-  MapPin,
+  Building2,
   KeyRound,
   Wallet,
   CheckCircle2,
@@ -15,7 +14,6 @@ import {
 import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
 import { useAuth } from '../context/AuthContext';
-import Navbar from '../components/Navbar';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 
 const STEPS = {
@@ -23,6 +21,18 @@ const STEPS = {
   IDENTITY: 2,
   WALLET: 3,
   OTP_VERIFY: 4,
+};
+
+const toLocalISOString = (d) => {
+  if (!d || isNaN(d.getTime())) return '';
+  const tzOffset = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
+};
+
+const toUTCISOString = (localDateTimeStr) => {
+  if (!localDateTimeStr) return null;
+  const d = new Date(localDateTimeStr);
+  return isNaN(d.getTime()) ? null : d.toISOString();
 };
 
 const CreateElection = () => {
@@ -34,6 +44,7 @@ const CreateElection = () => {
 
   // Step 1: Election Details
   const [electionDetails, setElectionDetails] = useState({
+    organizationName: '',
     title: '',
     description: '',
     registrationStartDate: '',
@@ -47,10 +58,40 @@ const CreateElection = () => {
     name: '',
     email: '',
     phone: '',
-    address: '',
     password: '',
     confirmPassword: '',
   });
+  const [identityErrors, setIdentityErrors] = useState({});
+  const [identityTouched, setIdentityTouched] = useState({});
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const phoneRegex = /^\d{10}$/;
+
+  const validateIdentity = (data) => {
+    const errs = {};
+    if (!data.name.trim()) {
+      errs.name = 'Full name is required.';
+    }
+    if (!data.email.trim()) {
+      errs.email = 'Email address is required.';
+    } else if (!emailRegex.test(data.email.trim())) {
+      errs.email = 'Please enter a valid email address.';
+    }
+    if (!data.phone.trim()) {
+      errs.phone = 'Phone number is required.';
+    } else if (!phoneRegex.test(data.phone.trim())) {
+      errs.phone = 'Phone number must contain exactly 10 digits.';
+    }
+    if (!data.password) {
+      errs.password = 'Password is required.';
+    } else if (data.password.length < 8) {
+      errs.password = 'Password must be at least 8 characters long.';
+    }
+    if (data.confirmPassword !== data.password) {
+      errs.confirmPassword = 'Passwords do not match. Please check your password confirmation.';
+    }
+    return errs;
+  };
 
   // Step 3: Wallet Connect & Signature
   const [wallet, setWallet] = useState({
@@ -66,6 +107,9 @@ const CreateElection = () => {
 
   const handleStep1Next = (e) => {
     e.preventDefault();
+    if (!electionDetails.organizationName.trim()) {
+      return toast.error('Organization name is required.');
+    }
     if (!electionDetails.title.trim()) {
       return toast.error('Election title is required.');
     }
@@ -85,12 +129,19 @@ const CreateElection = () => {
     const registrationEnd = new Date(electionDetails.registrationEndDate);
     const votingStart = new Date(electionDetails.votingStartDate);
     const votingEnd = new Date(electionDetails.votingEndDate);
+    const nowBuffer = new Date(Date.now() - 5 * 60 * 1000);
 
-    if (registrationEnd <= registrationStart) {
-      return toast.error('Registration end date must be after the start date.');
+    if (registrationStart < nowBuffer) {
+      return toast.error('Registration start date cannot be in the past.');
     }
-    if (votingEnd <= votingStart) {
-      return toast.error('Election end date must be after the start date.');
+    if (registrationEnd.getTime() - registrationStart.getTime() < 30 * 60 * 1000) {
+      return toast.error('Registration period must be at least 30 minutes long.');
+    }
+    if (votingStart <= registrationEnd) {
+      return toast.error('Election start date must be strictly after registration end date.');
+    }
+    if (votingEnd.getTime() - votingStart.getTime() < 30 * 60 * 1000) {
+      return toast.error('Election period must be at least 30 minutes long.');
     }
 
     setStep(STEPS.IDENTITY);
@@ -98,15 +149,20 @@ const CreateElection = () => {
 
   const handleStep2Next = (e) => {
     e.preventDefault();
-    if (!identity.name.trim()) return toast.error('Full name is required.');
-    if (!identity.email.trim()) return toast.error('Email address is required.');
-    if (!identity.phone.trim()) return toast.error('Phone number is required.');
-    if (!identity.address.trim()) return toast.error('Address is required.');
-    if (!identity.password || identity.password.length < 8) {
-      return toast.error('Password must be at least 8 characters long.');
-    }
-    if (identity.password !== identity.confirmPassword) {
-      return toast.error('Passwords do not match. Please check your password confirmation.');
+    const errs = validateIdentity(identity);
+    setIdentityErrors(errs);
+    setIdentityTouched({
+      name: true,
+      email: true,
+      phone: true,
+      password: true,
+      confirmPassword: true,
+    });
+
+    if (Object.keys(errs).length > 0) {
+      const firstError = Object.values(errs)[0];
+      toast.error(firstError);
+      return;
     }
     setStep(STEPS.WALLET);
   };
@@ -160,7 +216,7 @@ const CreateElection = () => {
       name: identity.name.trim(),
       email: identity.email.trim().toLowerCase(),
       phone: identity.phone.trim(),
-      address: identity.address.trim(),
+      organizationName: electionDetails.organizationName.trim(),
       password: identity.password,
       walletAddress: wAddress || wallet.walletAddress,
       signature: sig || wallet.signature,
@@ -169,12 +225,12 @@ const CreateElection = () => {
         title: electionDetails.title.trim(),
         description: electionDetails.description.trim(),
         registrationPeriod: {
-          startDate: electionDetails.registrationStartDate || null,
-          endDate: electionDetails.registrationEndDate || null,
+          startDate: toUTCISOString(electionDetails.registrationStartDate),
+          endDate: toUTCISOString(electionDetails.registrationEndDate),
         },
         votingPeriod: {
-          startDate: electionDetails.votingStartDate || null,
-          endDate: electionDetails.votingEndDate || null,
+          startDate: toUTCISOString(electionDetails.votingStartDate),
+          endDate: toUTCISOString(electionDetails.votingEndDate),
         },
       },
     };
@@ -182,6 +238,17 @@ const CreateElection = () => {
     await API.post('/auth/register-superadmin-init', payload);
     // Caller is responsible for success feedback and step advancement.
   };
+
+  const nowMin = toLocalISOString(new Date());
+  const regEndMin = electionDetails.registrationStartDate
+    ? toLocalISOString(new Date(new Date(electionDetails.registrationStartDate).getTime() + 30 * 60 * 1000))
+    : nowMin;
+  const votingStartMin = electionDetails.registrationEndDate
+    ? toLocalISOString(new Date(new Date(electionDetails.registrationEndDate).getTime() + 60 * 1000))
+    : nowMin;
+  const votingEndMin = electionDetails.votingStartDate
+    ? toLocalISOString(new Date(new Date(electionDetails.votingStartDate).getTime() + 30 * 60 * 1000))
+    : nowMin;
 
   const deployElectionFromConnectedWallet = async () => {
     if (!window.ethereum) {
@@ -307,16 +374,7 @@ const CreateElection = () => {
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
-      <Navbar />
-
       <main className="flex-1 max-w-3xl w-full mx-auto p-6 lg:p-8">
-        <button
-          onClick={() => navigate('/elections')}
-          className="inline-flex items-center gap-2 text-sm font-medium mb-6 opacity-70 hover:opacity-100 transition-opacity"
-          style={{ color: 'var(--text-color)' }}
-        >
-          <ArrowLeft className="w-4 h-4" /> Back to Election Portal
-        </button>
 
         {/* Multi-step Header & Stepper */}
         <div className="mb-8">
@@ -350,6 +408,20 @@ const CreateElection = () => {
 
               <div>
                 <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
+                  Organization Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text" required value={electionDetails.organizationName}
+                  onChange={(e) => setElectionDetails({ ...electionDetails, organizationName: e.target.value })}
+                  placeholder="e.g. Kathmandu University / Central Student Union"
+                  className="w-full px-4 py-3 rounded-xl border text-sm outline-none"
+                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                   Election Title <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -358,7 +430,6 @@ const CreateElection = () => {
                   placeholder="e.g. 2026 General Assembly Election"
                   className="w-full px-4 py-3 rounded-xl border text-sm outline-none"
                   style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
-                  autoFocus
                 />
               </div>
 
@@ -381,7 +452,7 @@ const CreateElection = () => {
                     Registration Start Date <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="datetime-local" required value={electionDetails.registrationStartDate}
+                    type="datetime-local" required min={nowMin} value={electionDetails.registrationStartDate}
                     onChange={(e) => setElectionDetails({ ...electionDetails, registrationStartDate: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
                     style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
@@ -392,7 +463,7 @@ const CreateElection = () => {
                     Registration End Date <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="datetime-local" required value={electionDetails.registrationEndDate}
+                    type="datetime-local" required min={regEndMin} value={electionDetails.registrationEndDate}
                     onChange={(e) => setElectionDetails({ ...electionDetails, registrationEndDate: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
                     style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
@@ -403,7 +474,7 @@ const CreateElection = () => {
                     Election Start Date <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="datetime-local" required value={electionDetails.votingStartDate}
+                    type="datetime-local" required min={votingStartMin} value={electionDetails.votingStartDate}
                     onChange={(e) => setElectionDetails({ ...electionDetails, votingStartDate: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
                     style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
@@ -414,7 +485,7 @@ const CreateElection = () => {
                     Election End Date <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="datetime-local" required value={electionDetails.votingEndDate}
+                    type="datetime-local" required min={votingEndMin} value={electionDetails.votingEndDate}
                     onChange={(e) => setElectionDetails({ ...electionDetails, votingEndDate: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
                     style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
@@ -445,11 +516,29 @@ const CreateElection = () => {
                   <User className="w-4 h-4 inline mr-1 text-indigo-500" /> Full Name *
                 </label>
                 <input
-                  type="text" required value={identity.name} onChange={(e) => setIdentity({ ...identity, name: e.target.value })}
+                  type="text" required value={identity.name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setIdentity({ ...identity, name: val });
+                    if (identityTouched.name || identityErrors.name) {
+                      if (!val.trim()) {
+                        setIdentityErrors((prev) => ({ ...prev, name: 'Full name is required.' }));
+                      } else {
+                        setIdentityErrors((prev) => { const n = { ...prev }; delete n.name; return n; });
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    setIdentityTouched((prev) => ({ ...prev, name: true }));
+                    if (!identity.name.trim()) setIdentityErrors((prev) => ({ ...prev, name: 'Full name is required.' }));
+                  }}
                   placeholder="e.g. Alice Smith" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: identityErrors.name ? '#ef4444' : 'var(--border-color)' }}
                   autoFocus
                 />
+                {identityErrors.name && (
+                  <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{identityErrors.name}</p>
+                )}
               </div>
 
               <div>
@@ -457,33 +546,69 @@ const CreateElection = () => {
                   <Mail className="w-4 h-4 inline mr-1 text-indigo-500" /> Email Address *
                 </label>
                 <input
-                  type="email" required value={identity.email} onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
+                  type="email" required value={identity.email}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setIdentity({ ...identity, email: val });
+                    if (identityTouched.email || identityErrors.email) {
+                      if (!val.trim()) {
+                        setIdentityErrors((prev) => ({ ...prev, email: 'Email address is required.' }));
+                      } else if (!emailRegex.test(val.trim())) {
+                        setIdentityErrors((prev) => ({ ...prev, email: 'Please enter a valid email address.' }));
+                      } else {
+                        setIdentityErrors((prev) => { const n = { ...prev }; delete n.email; return n; });
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    setIdentityTouched((prev) => ({ ...prev, email: true }));
+                    if (!identity.email.trim()) {
+                      setIdentityErrors((prev) => ({ ...prev, email: 'Email address is required.' }));
+                    } else if (!emailRegex.test(identity.email.trim())) {
+                      setIdentityErrors((prev) => ({ ...prev, email: 'Please enter a valid email address.' }));
+                    }
+                  }}
                   placeholder="alice@organization.org" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: identityErrors.email ? '#ef4444' : 'var(--border-color)' }}
                 />
+                {identityErrors.email && (
+                  <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{identityErrors.email}</p>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
-                    <Phone className="w-4 h-4 inline mr-1 text-indigo-500" /> Phone *
-                  </label>
-                  <input
-                    type="tel" required value={identity.phone} onChange={(e) => setIdentity({ ...identity, phone: e.target.value })}
-                    placeholder="+977 9800000000" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
-                    <MapPin className="w-4 h-4 inline mr-1 text-indigo-500" /> Address *
-                  </label>
-                  <input
-                    type="text" required value={identity.address} onChange={(e) => setIdentity({ ...identity, address: e.target.value })}
-                    placeholder="Kathmandu, Nepal" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
-                  />
-                </div>
+              <div>
+                <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
+                  <Phone className="w-4 h-4 inline mr-1 text-indigo-500" /> Phone *
+                </label>
+                <input
+                  type="text" inputMode="numeric" maxLength={10} required value={identity.phone}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setIdentity({ ...identity, phone: digits });
+                    if (identityTouched.phone || identityErrors.phone) {
+                      if (!digits) {
+                        setIdentityErrors((prev) => ({ ...prev, phone: 'Phone number is required.' }));
+                      } else if (digits.length !== 10) {
+                        setIdentityErrors((prev) => ({ ...prev, phone: 'Phone number must contain exactly 10 digits.' }));
+                      } else {
+                        setIdentityErrors((prev) => { const n = { ...prev }; delete n.phone; return n; });
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    setIdentityTouched((prev) => ({ ...prev, phone: true }));
+                    if (!identity.phone) {
+                      setIdentityErrors((prev) => ({ ...prev, phone: 'Phone number is required.' }));
+                    } else if (identity.phone.length !== 10) {
+                      setIdentityErrors((prev) => ({ ...prev, phone: 'Phone number must contain exactly 10 digits.' }));
+                    }
+                  }}
+                  placeholder="9841234567" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
+                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: identityErrors.phone ? '#ef4444' : 'var(--border-color)' }}
+                />
+                {identityErrors.phone && (
+                  <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{identityErrors.phone}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
@@ -492,20 +617,64 @@ const CreateElection = () => {
                     <KeyRound className="w-4 h-4 inline mr-1 text-indigo-500" /> Password *
                   </label>
                   <input
-                    type="password" required minLength={8} value={identity.password} onChange={(e) => setIdentity({ ...identity, password: e.target.value })}
+                    type="password" required minLength={8} value={identity.password}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setIdentity({ ...identity, password: val });
+                      if (identityTouched.password || identityErrors.password) {
+                        if (!val) {
+                          setIdentityErrors((prev) => ({ ...prev, password: 'Password is required.' }));
+                        } else if (val.length < 8) {
+                          setIdentityErrors((prev) => ({ ...prev, password: 'Password must be at least 8 characters long.' }));
+                        } else {
+                          setIdentityErrors((prev) => { const n = { ...prev }; delete n.password; return n; });
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      setIdentityTouched((prev) => ({ ...prev, password: true }));
+                      if (!identity.password) {
+                        setIdentityErrors((prev) => ({ ...prev, password: 'Password is required.' }));
+                      } else if (identity.password.length < 8) {
+                        setIdentityErrors((prev) => ({ ...prev, password: 'Password must be at least 8 characters long.' }));
+                      }
+                    }}
                     placeholder="At least 8 characters" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: identityErrors.password ? '#ef4444' : 'var(--border-color)' }}
                   />
+                  {identityErrors.password && (
+                    <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{identityErrors.password}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                     <KeyRound className="w-4 h-4 inline mr-1 text-indigo-500" /> Confirm Password *
                   </label>
                   <input
-                    type="password" required value={identity.confirmPassword} onChange={(e) => setIdentity({ ...identity, confirmPassword: e.target.value })}
+                    type="password" required value={identity.confirmPassword}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setIdentity({ ...identity, confirmPassword: val });
+                      if (identityTouched.confirmPassword || identityErrors.confirmPassword) {
+                        if (val !== identity.password) {
+                          setIdentityErrors((prev) => ({ ...prev, confirmPassword: 'Passwords do not match.' }));
+                        } else {
+                          setIdentityErrors((prev) => { const n = { ...prev }; delete n.confirmPassword; return n; });
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      setIdentityTouched((prev) => ({ ...prev, confirmPassword: true }));
+                      if (identity.confirmPassword !== identity.password) {
+                        setIdentityErrors((prev) => ({ ...prev, confirmPassword: 'Passwords do not match.' }));
+                      }
+                    }}
                     placeholder="Re-enter password" className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: identityErrors.confirmPassword ? '#ef4444' : 'var(--border-color)' }}
                   />
+                  {identityErrors.confirmPassword && (
+                    <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{identityErrors.confirmPassword}</p>
+                  )}
                 </div>
               </div>
 
@@ -520,7 +689,8 @@ const CreateElection = () => {
 
                 <button
                   type="submit"
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-8 py-3 rounded-xl text-sm transition-all shadow-lg"
+                  disabled={Object.keys(identityErrors).length > 0}
+                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-8 py-3 rounded-xl text-sm transition-all shadow-lg"
                 >
                   Continue to Step 3 (Wallet) →
                 </button>

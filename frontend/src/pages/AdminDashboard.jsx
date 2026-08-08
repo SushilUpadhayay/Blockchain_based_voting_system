@@ -10,10 +10,10 @@ import {
   Award,
   AlertCircle,
   RotateCw,
+  Trophy,
 } from 'lucide-react';
 import { useVoting } from '../context/VotingContext';
 import API from '../api/api';
-import Navbar from '../components/Navbar';
 
 const AdminDashboard = () => {
   const { electionId: routeElectionId } = useParams();
@@ -122,23 +122,14 @@ const AdminDashboard = () => {
   const chainStatus = electionInfo?.onChainStatus || {};
   const hasStarted = Boolean(chainStatus.started) || electionInfo?.status === 'voting_active' || electionInfo?.status === 'ended';
   const chainHasEnded = Boolean(chainStatus.started) && chainStatus.active === false;
+  const isEnded = chainHasEnded || electionInfo?.status === 'ended' || electionInfo?.status === 'closed';
   const isVotingActive = !chainHasEnded && (Boolean(chainStatus.active) || electionInfo?.status === 'voting_active');
   const actionDisabled = blockchainLoading || loading || !electionInfo;
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
-      <Navbar />
-
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-8">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => navigate('/elections')}
-            className="inline-flex items-center gap-2 text-sm font-medium opacity-70 hover:opacity-100 transition-opacity"
-            style={{ color: 'var(--text-color)' }}
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to Election Portal
-          </button>
-
+        <div className="flex items-center justify-end">
           <div className="flex items-center gap-3">
             <button
               onClick={handleSync}
@@ -160,24 +151,41 @@ const AdminDashboard = () => {
 
         {/* Setup In-Progress Banner (If status === 'draft') */}
         {isDraft && (
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 dark:bg-amber-950/40 dark:border-amber-800 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 dark:bg-amber-950/40 dark:border-amber-800 p-5 flex items-center gap-3">
+            <AlertCircle className="w-6 h-6 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                Election Setup is Currently in Draft Mode
+              </h3>
+              <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                Complete candidate entry, roster import, and verifier invitations on the Setup Checklist page before opening registration.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Election Ended Banner */}
+        {isEnded && (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <AlertCircle className="w-6 h-6 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+              <div className="p-3 bg-amber-500 text-white rounded-xl shadow-sm">
+                <Trophy className="w-6 h-6" />
+              </div>
               <div>
-                <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                  Election Setup is Currently in Draft Mode
+                <h3 className="text-base font-extrabold text-amber-900 dark:text-amber-200">
+                  Election Concluded & Finalized
                 </h3>
                 <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                  Complete candidate entry, roster import, and verifier invitations on the Setup Checklist page before opening registration.
+                  Voting has ended. Official candidate standings and verified vote tallies are recorded on-chain.
                 </p>
               </div>
             </div>
-            <Link
-              to={`/elections/${electionId}/setup`}
-              className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-4 py-2 rounded-xl flex-shrink-0 transition-all shadow"
+            <button
+              onClick={() => navigate(`/elections/${electionId}/results`)}
+              className="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-600 text-white shadow-lg shadow-amber-500/25 transition-all whitespace-nowrap flex items-center gap-2"
             >
-              Go to Setup Checklist →
-            </Link>
+              <Award className="w-4 h-4" /> View Official Results
+            </button>
           </div>
         )}
 
@@ -211,8 +219,8 @@ const AdminDashboard = () => {
                 <Square className="w-4 h-4" /> End Election
               </button>
             ) : (
-              <span className="px-4 py-2 bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-bold text-sm rounded-xl">
-                ELECTION CONCLUDED
+              <span className="px-4 py-2 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-bold text-xs rounded-xl border border-amber-300 dark:border-amber-800 uppercase tracking-wider">
+                Election Concluded
               </span>
             )}
           </div>
@@ -232,7 +240,7 @@ const AdminDashboard = () => {
               </span>
             </div>
             <p className="text-xs opacity-70 mb-4" style={{ color: 'var(--text-color)' }}>
-              Wallet addresses authorized on-chain to verify OCR citizenship documents for this election.
+              Wallet addresses authorized on-chain to review and approve voter registrations for this election.
             </p>
 
             {(electionInfo?.verifiers || []).length === 0 ? (

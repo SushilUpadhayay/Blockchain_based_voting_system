@@ -30,10 +30,7 @@ const serializeSessionUser = (user, electionId = null) => {
     employeeId: obj.employeeId,
     dob: obj.dob,
     gender: obj.gender,
-    address: obj.address,
-    documentPath: obj.documentPath,
-    documentFrontPath: obj.documentFrontPath,
-    documentBackPath: obj.documentBackPath,
+    organizationName: obj.organizationName,
     status: reg?.status || null,
     rejectionReason: reg?.rejectionReason,
     electionId: reg?.electionId || null,
@@ -72,6 +69,35 @@ const getElectionScheduleForElection = async (electionId) => {
   return serializeElectionSchedule(election);
 };
 
+const getAdminContactsForElection = async (electionId) => {
+  const eId = Number(electionId);
+  if (!Number.isFinite(eId)) return [];
+
+  const election = await Election.findOne({ electionId: eId }).select('superAdmin');
+  const superAdminWallet = election?.superAdmin ? String(election.superAdmin).toLowerCase() : null;
+
+  const query = {
+    adminRoles: { $elemMatch: { electionId: eId, role: 'superadmin' } },
+  };
+
+  if (superAdminWallet) {
+    query.walletAddress = superAdminWallet;
+  }
+
+  const admins = await User.find(query)
+    .select('name email phone organizationName walletAddress')
+    .sort({ name: 1, email: 1 });
+
+  return admins.map((admin) => ({
+    _id: admin._id,
+    name: admin.name,
+    email: admin.email,
+    phone: admin.phone || '',
+    organizationName: admin.organizationName || '',
+    walletAddress: admin.walletAddress,
+  }));
+};
+
 const getVerifierContactsForElection = async (electionId) => {
   const eId = Number(electionId);
   if (!Number.isFinite(eId)) return [];
@@ -106,13 +132,16 @@ const serializeSessionUserWithVerifierContacts = async (user, electionId = null)
   const sessionUser = serializeSessionUser(user, electionId);
 
   if (sessionUser.role === 'user' && sessionUser.electionId) {
-    const [verifierContacts, electionSchedule] = await Promise.all([
+    const [adminContacts, verifierContacts, electionSchedule] = await Promise.all([
+      getAdminContactsForElection(sessionUser.electionId),
       getVerifierContactsForElection(sessionUser.electionId),
       getElectionScheduleForElection(sessionUser.electionId),
     ]);
+    sessionUser.adminContacts = adminContacts;
     sessionUser.verifierContacts = verifierContacts;
     sessionUser.electionSchedule = electionSchedule;
   } else {
+    sessionUser.adminContacts = [];
     sessionUser.verifierContacts = [];
     sessionUser.electionSchedule = null;
   }
@@ -124,6 +153,7 @@ module.exports = {
   getRelevantRegistration,
   serializeSessionUser,
   getElectionScheduleForElection,
+  getAdminContactsForElection,
   getVerifierContactsForElection,
   serializeSessionUserWithVerifierContacts,
 };

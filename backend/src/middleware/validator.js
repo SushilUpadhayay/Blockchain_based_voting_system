@@ -42,81 +42,6 @@ const validateNonceFetch = [
   validate
 ];
 
-const validateRegisterInit = [
-  check('name')
-    .trim()
-    .notEmpty().withMessage('Full name is required')
-    .isLength({ min: 2, max: 100 }).withMessage('Name must be between 2 and 100 characters'),
-
-  check('email')
-    .trim()
-    .notEmpty().withMessage('Email address is required')
-    .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
-
-  check('dob')
-    .notEmpty().withMessage('Date of birth is required')
-    .isISO8601().withMessage('Date of birth must be a valid ISO8601 date format (YYYY-MM-DD)'),
-
-  check('gender')
-    .trim()
-    .notEmpty().withMessage('Gender is required')
-    .isIn(['male', 'female', 'other']).withMessage('Gender must be one of: male, female, other'),
-
-  check('address')
-    .trim()
-    .notEmpty().withMessage('Permanent address is required')
-    .isLength({ min: 5, max: 300 }).withMessage('Address must be between 5 and 300 characters'),
-
-  check('citizenshipNumber')
-    .trim()
-    .notEmpty().withMessage('Citizenship number is required')
-    .isAlphanumeric('en-US', { ignore: ' -' }).withMessage('Citizenship number must be alphanumeric'),
-
-  check('employeeId')
-    .trim()
-    .notEmpty().withMessage('Employee ID is required')
-    .isAlphanumeric('en-US', { ignore: ' -' }).withMessage('Employee ID must be alphanumeric'),
-
-  check('walletAddress')
-    .exists().withMessage('Wallet address is required')
-    .bail()
-    .custom(isEthereumAddress),
-
-  check('signature')
-    .exists().withMessage('Cryptographic wallet signature is required')
-    .bail()
-    .custom(isEthSignature),
-
-  check('message')
-    .trim()
-    .notEmpty().withMessage('Original signing verification challenge message is required'),
-
-  check('inviteToken')
-    .trim()
-    .notEmpty().withMessage('Election invitation token is required'),
-
-  validate
-];
-
-const validateVerifyRegisterOtp = [
-  check('email')
-    .trim()
-    .notEmpty().withMessage('Email is required')
-    .isEmail().withMessage('Invalid email format'),
-
-  check('otp')
-    .trim()
-    .notEmpty().withMessage('6-digit OTP code is required')
-    .isNumeric().withMessage('OTP must consist of numbers only')
-    .isLength({ min: 6, max: 6 }).withMessage('OTP must be exactly 6 digits'),
-
-  check('inviteToken')
-    .trim()
-    .notEmpty().withMessage('Election invitation token is required'),
-
-  validate
-];
 
 const validateLogin = [
   check('email')
@@ -181,8 +106,8 @@ const validateVerifierRegisterInit = [
 
   check('phone')
     .trim()
-    .notEmpty().withMessage('Verifier phone number is required')
-    .isLength({ min: 7, max: 30 }).withMessage('Phone number must be between 7 and 30 characters'),
+    .notEmpty().withMessage('Phone number is required')
+    .matches(/^\d{10}$/).withMessage('Phone number must contain exactly 10 digits'),
 
   check('password')
     .notEmpty().withMessage('Password is required')
@@ -233,18 +158,17 @@ const validateSuperAdminRegisterInit = [
   check('email')
     .trim()
     .notEmpty().withMessage('Email address is required')
-    .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .isEmail().withMessage('Please enter a valid email address'),
 
   check('phone')
     .trim()
-    .notEmpty().withMessage('Election Administrator phone number is required')
-    .isLength({ min: 7, max: 30 }).withMessage('Phone number must be between 7 and 30 characters'),
+    .notEmpty().withMessage('Phone number is required')
+    .matches(/^\d{10}$/).withMessage('Phone number must contain exactly 10 digits'),
 
-  check('address')
+  check('organizationName')
     .trim()
-    .notEmpty().withMessage('Election Administrator address is required')
-    .isLength({ min: 5, max: 300 }).withMessage('Address must be between 5 and 300 characters'),
+    .notEmpty().withMessage('Organization name is required')
+    .isLength({ min: 2, max: 200 }).withMessage('Organization name must be between 2 and 200 characters'),
 
   check('password')
     .notEmpty().withMessage('Password is required')
@@ -274,30 +198,66 @@ const validateSuperAdminRegisterInit = [
 
   check('electionDetails.registrationPeriod.startDate')
     .notEmpty().withMessage('Registration start date is required')
-    .isISO8601().withMessage('Registration start date must be a valid date'),
+    .isISO8601().withMessage('Registration start date must be a valid date')
+    .custom((value) => {
+      const regStart = new Date(value);
+      const bufferNow = new Date(Date.now() - 5 * 60 * 1000);
+      if (regStart < bufferNow) {
+        throw new Error('Registration start date cannot be in the past');
+      }
+      return true;
+    }),
 
   check('electionDetails.registrationPeriod.endDate')
     .notEmpty().withMessage('Registration end date is required')
     .isISO8601().withMessage('Registration end date must be a valid date')
     .custom((value, { req }) => {
-      const startDate = req.body?.electionDetails?.registrationPeriod?.startDate;
-      if (startDate && new Date(value) <= new Date(startDate)) {
-        throw new Error('Registration end date must be after the start date');
+      const startDateStr = req.body?.electionDetails?.registrationPeriod?.startDate;
+      if (startDateStr) {
+        const regStart = new Date(startDateStr);
+        const regEnd = new Date(value);
+        if (isNaN(regStart.getTime()) || isNaN(regEnd.getTime())) {
+          throw new Error('Invalid registration dates provided');
+        }
+        if (regEnd.getTime() - regStart.getTime() < 30 * 60 * 1000) {
+          throw new Error('Registration end date must be at least 30 minutes after the registration start date');
+        }
       }
       return true;
     }),
 
   check('electionDetails.votingPeriod.startDate')
     .notEmpty().withMessage('Election start date is required')
-    .isISO8601().withMessage('Election start date must be a valid date'),
+    .isISO8601().withMessage('Election start date must be a valid date')
+    .custom((value, { req }) => {
+      const regEndDateStr = req.body?.electionDetails?.registrationPeriod?.endDate;
+      if (regEndDateStr) {
+        const regEnd = new Date(regEndDateStr);
+        const votingStart = new Date(value);
+        if (isNaN(regEnd.getTime()) || isNaN(votingStart.getTime())) {
+          throw new Error('Invalid dates provided');
+        }
+        if (votingStart <= regEnd) {
+          throw new Error('Election start date must be strictly after the registration end date');
+        }
+      }
+      return true;
+    }),
 
   check('electionDetails.votingPeriod.endDate')
     .notEmpty().withMessage('Election end date is required')
     .isISO8601().withMessage('Election end date must be a valid date')
     .custom((value, { req }) => {
-      const startDate = req.body?.electionDetails?.votingPeriod?.startDate;
-      if (startDate && new Date(value) <= new Date(startDate)) {
-        throw new Error('Election end date must be after the start date');
+      const startDateStr = req.body?.electionDetails?.votingPeriod?.startDate;
+      if (startDateStr) {
+        const votingStart = new Date(startDateStr);
+        const votingEnd = new Date(value);
+        if (isNaN(votingStart.getTime()) || isNaN(votingEnd.getTime())) {
+          throw new Error('Invalid election dates provided');
+        }
+        if (votingEnd.getTime() - votingStart.getTime() < 30 * 60 * 1000) {
+          throw new Error('Election end date must be at least 30 minutes after the election start date');
+        }
       }
       return true;
     }),
@@ -332,13 +292,6 @@ const validateVerifyVoteOtp = [
 
 // Administrative Input Validators
 
-const validateMongoIdParam = [
-  param('id')
-    .isMongoId().withMessage('Invalid identity resource identifier format'),
-
-  validate
-];
-
 const validateRejectUser = [
   param('id')
     .isMongoId().withMessage('Invalid identity resource identifier format'),
@@ -351,19 +304,8 @@ const validateRejectUser = [
   validate
 ];
 
-const validateAddCandidate = [
-  check('name')
-    .trim()
-    .notEmpty().withMessage('Candidate name is required')
-    .isLength({ min: 2, max: 100 }).withMessage('Candidate name must be between 2 and 100 characters'),
-
-  validate
-];
-
 module.exports = {
   validateNonceFetch,
-  validateRegisterInit,
-  validateVerifyRegisterOtp,
   validateLogin,
   validateAdminLogin,
   validateVerifyOtp,
@@ -372,7 +314,5 @@ module.exports = {
   validateSuperAdminRegisterInit,
   validateVerifySuperAdminOtp,
   validateVerifyVoteOtp,
-  validateMongoIdParam,
   validateRejectUser,
-  validateAddCandidate
 };

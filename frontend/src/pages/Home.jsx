@@ -5,45 +5,43 @@ import {
   Lock,
   Users,
   BarChart3,
-  Globe,
   PlusCircle,
   LogIn,
 } from 'lucide-react';
 import heroBg from '../assets/hero-bg.png';
-import Navbar from '../components/Navbar';
 
 const Home = () => {
   return (
     <div className="min-h-screen bg-white dark:bg-slate-900 transition-colors duration-300 flex flex-col">
-      <Navbar />
+
 
       {/* Hero Section */}
-      <section className="relative py-24 overflow-hidden bg-slate-900 flex-1 flex items-center justify-center">
-        <div className="absolute inset-0 z-0 opacity-40">
+      <section className="relative py-24 overflow-hidden bg-slate-50 dark:bg-slate-900 flex-1 flex items-center justify-center transition-colors duration-300">
+        <div className="absolute inset-0 z-0 opacity-20 dark:opacity-40">
           <img
             src={heroBg}
             alt="Blockchain Network"
             className="w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent to-slate-900"></div>
+          <div className="absolute inset-0 bg-gradient-to-b from-transparent to-slate-50 dark:to-slate-900"></div>
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center">
           <div className="max-w-3xl mx-auto space-y-8">
-            <div className="inline-flex items-center px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-sm font-medium">
+            <div className="inline-flex items-center px-4 py-2 rounded-full bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 text-blue-600 dark:text-blue-400 text-sm font-medium">
               <ShieldCheck className="w-4 h-4 mr-2" />
               Decentralized Multi-Election Platform
             </div>
 
-            <h1 className="text-5xl md:text-6xl font-extrabold text-white leading-tight">
-              Secure <span className="text-blue-500">Blockchain</span> Voting System
+            <h1 className="text-5xl md:text-6xl font-extrabold text-slate-900 dark:text-white leading-tight">
+              Secure <span className="text-blue-600 dark:text-blue-500">Blockchain</span> Voting System
             </h1>
 
-            <p className="text-xl text-slate-300 max-w-2xl mx-auto">
+            <p className="text-xl text-slate-600 dark:text-slate-300 max-w-2xl mx-auto">
               Deploy your own immutable election on the blockchain with cryptographic verification, OTP security, and transparent results.
             </p>
 
-            {/* Prominent Calls To Action */}
+            {/* Calls To Action */}
             <div className="flex flex-col sm:flex-row justify-center items-center gap-4 pt-4">
               <Link
                 to="/elections/create"
@@ -53,7 +51,7 @@ const Home = () => {
               </Link>
               <Link
                 to="/login"
-                className="w-full sm:w-auto px-8 py-4 bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold rounded-2xl border border-slate-700 transition-all hover:scale-105 shadow-xl flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-8 py-4 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white dark:border-slate-700 text-base font-extrabold rounded-2xl transition-all hover:scale-105 shadow-xl flex items-center justify-center gap-2"
               >
                 <LogIn className="w-5 h-5" /> Login to System
               </Link>
@@ -75,7 +73,7 @@ const Home = () => {
               },
               {
                 title: "Identity Verification",
-                desc: "Dual-layer security with OTP and OCR citizenship verification protects ballot integrity.",
+                desc: "Dual-layer security with rule-based roster matching and cryptographic wallet verification protects ballot integrity.",
                 icon: <ShieldCheck className="w-8 h-8 text-purple-600" />,
                 bg: "bg-purple-50 dark:bg-purple-900/20"
               },

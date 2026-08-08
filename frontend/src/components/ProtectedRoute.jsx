@@ -9,8 +9,16 @@ import { ROUTES, USER_STATUS } from '../constants';
  * Props:
  *   uploadOnly     — if true, restricts access to pending upload step
  *   registeredOnly — if true, restricts access to fully registered users
+ *   adminOnly      — if true, restricts access to election superadmin role
+ *   verifierOnly   — if true, restricts access to election verifier or superadmin role
  */
-const ProtectedRoute = ({ children, uploadOnly = false, registeredOnly = false }) => {
+const ProtectedRoute = ({
+  children,
+  uploadOnly = false,
+  registeredOnly = false,
+  adminOnly = false,
+  verifierOnly = false,
+}) => {
   const { user, isAuthenticated, loading } = useAuth();
   const { electionId } = useParams();
 
@@ -30,6 +38,34 @@ const ProtectedRoute = ({ children, uploadOnly = false, registeredOnly = false }
   // Must be OTP verified
   if (!user.isVerified) {
     return <Navigate to={ROUTES.VERIFY_OTP} replace />;
+  }
+
+  // Admin-only guard: only a superadmin for THIS election can access
+  if (adminOnly) {
+    const routeElectionId = electionId ? Number(electionId) : null;
+    const isSuperAdmin =
+      user.role === 'admin' &&
+      (user.adminRoles || []).some(
+        (r) => Number(r.electionId) === routeElectionId && r.role === 'superadmin'
+      );
+    if (!isSuperAdmin) {
+      return <Navigate to={ROUTES.LOGIN} replace />;
+    }
+  }
+
+  // Verifier-only guard: superadmin or verifier for THIS election can access
+  if (verifierOnly) {
+    const routeElectionId = electionId ? Number(electionId) : null;
+    const hasVerifierAccess =
+      user.role === 'admin' &&
+      (user.adminRoles || []).some(
+        (r) =>
+          Number(r.electionId) === routeElectionId &&
+          (r.role === 'verifier' || r.role === 'superadmin')
+      );
+    if (!hasVerifierAccess) {
+      return <Navigate to={ROUTES.LOGIN} replace />;
+    }
   }
 
   // Upload route guard — only pending users should be here.
@@ -55,3 +91,4 @@ const ProtectedRoute = ({ children, uploadOnly = false, registeredOnly = false }
 };
 
 export default ProtectedRoute;
+

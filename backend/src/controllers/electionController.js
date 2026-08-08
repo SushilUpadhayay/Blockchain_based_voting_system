@@ -6,6 +6,7 @@ const Candidate = require('../models/Candidate');
 const User = require('../models/User');
 const VerifierInvite = require('../models/VerifierInvite');
 const { sendRosterInvitationEmail, sendVerifierInvitationEmail, sendElectionCreatedEmail } = require('../services/otpService');
+const { generateInvitationToken } = require('../services/invitationTokenService');
 const { assertUserCanUseRole, getRoleConflict, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const {
   getCandidatesFromChain,
@@ -108,9 +109,6 @@ const createElection = async (req, res, next) => {
       throw new Error('On-chain superAdmin does not match the authenticated Election Administrator wallet.');
     }
 
-    // Generate unique inviteToken
-    const inviteToken = crypto.randomBytes(16).toString('hex');
-
     // Create MongoDB document
     const election = await Election.create({
       electionId,
@@ -122,7 +120,6 @@ const createElection = async (req, res, next) => {
       registrationPeriod: registrationPeriod || {},
       votingPeriod: votingPeriod || {},
       status: 'draft',
-      inviteToken,
     });
 
     req.user.addElectionRole(electionId, 'superadmin');
@@ -158,32 +155,6 @@ const getElections = async (req, res, next) => {
   }
 };
 
-// @desc    Get basic election details by inviteToken for voter registration
-// @route   GET /api/elections/by-token/:inviteToken
-// @access  Public
-const getElectionByToken = async (req, res, next) => {
-  try {
-    const { inviteToken } = req.params;
-    if (!inviteToken) {
-      res.status(400);
-      throw new Error('Invitation token is required');
-    }
-
-    const election = await Election.findOne({ inviteToken });
-    if (!election) {
-      res.status(404);
-      throw new Error('Invalid or expired invitation link');
-    }
-
-    res.json({
-      electionId: election.electionId,
-      title: election.title,
-      status: election.status,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
 
 // @desc    Validate verifier invite token and return invite metadata
 // @route   GET /api/elections/verifier-invite/:token
@@ -259,7 +230,6 @@ const getSetupSummary = async (req, res, next) => {
       rosterCount,
       verifierInvites,
       acceptedVerifiersCount: election.verifiers.length,
-      inviteToken: election.inviteToken,
       registrationPeriod: election.registrationPeriod,
       votingPeriod: election.votingPeriod,
       superAdmin: election.superAdmin,
@@ -323,6 +293,13 @@ const uploadVoterRoster = async (req, res, next) => {
       throw new Error('Election not found');
     }
 
+    // Restrict to single roster upload per election
+    const existingRosterCount = await VoterRoster.countDocuments({ electionId });
+    if (existingRosterCount > 0) {
+      res.status(409);
+      throw new Error('A voter roster has already been uploaded for this election.');
+    }
+
     // Parse Excel file server-side using xlsx package
     const workbook = xlsx.readFile(req.file.path);
     const firstSheetName = workbook.SheetNames[0];
@@ -370,6 +347,7 @@ const uploadVoterRoster = async (req, res, next) => {
       const employeeId      = pick(row, 'employeeId', 'id', 'Employee ID', 'Student ID');
       const citizenshipNum  = pick(row, 'citizenshipNumber', 'Citizenship Number', 'Citizenship No', 'CitizenshipNo');
       const dateOfBirth     = pick(row, 'dateOfBirth', 'Date of Birth', 'DOB', 'DateOfBirth');
+      const gender          = pick(row, 'gender', 'Gender', 'SEX', 'Sex');
       const address         = pick(row, 'address', 'Address', 'Permanent Address', 'PermanentAddress');
 
       const missing = [];
@@ -385,6 +363,7 @@ const uploadVoterRoster = async (req, res, next) => {
       if (!employeeId)     missing.push('Employee ID');
       if (!citizenshipNum) missing.push('Citizenship Number');
       if (!dateOfBirth)    missing.push('Date of Birth');
+      if (!gender)         missing.push('Gender');
       if (!address)        missing.push('Address');
 
       if (missing.length > 0) {
@@ -423,6 +402,7 @@ const uploadVoterRoster = async (req, res, next) => {
         employeeId,
         citizenshipNumber: citizenshipNum,
         dateOfBirth,
+        gender,
         address,
       });
     });
@@ -439,7 +419,7 @@ const uploadVoterRoster = async (req, res, next) => {
           rowErrors.push({
             row: row.row,
             field: 'email',
-            message: `Row ${row.row}: '${row.email}' is already assigned to a different role and cannot be imported as a voter.`,
+            message: `Row ${row.row}: User '${row.email}' is already assigned to role(s) [${describeRoles(getUserRoleKinds(user))}]. Cannot register as voter.`,
           });
         }
       });
@@ -462,12 +442,8 @@ const uploadVoterRoster = async (req, res, next) => {
 
     // Reject the entire upload if any rows had errors — prevents partial imports
     if (rowErrors.length > 0) {
-      return res.status(422).json({
-        message: `Upload rejected: ${rowErrors.length} row(s) have validation errors. Fix the issues and re-upload.`,
-        rowErrors,
-        totalRows: rows.length,
-        errorCount: rowErrors.length,
-      });
+      res.status(400);
+      throw new Error(`Roster upload rejected. Found ${rowErrors.length} validation error(s).`);
     }
 
     // All rows valid — upsert into the database
@@ -482,7 +458,8 @@ const uploadVoterRoster = async (req, res, next) => {
           employeeId: r.employeeId,
           citizenshipNumber: r.citizenshipNumber,
           dateOfBirth: r.dateOfBirth,
-          address: r.address,
+          gender: r.gender,
+          address: r.address || '',
           // NOTE: invitationSent is NOT reset — preserves sent-state for re-uploads
         },
         { upsert: true, new: true }
@@ -544,11 +521,15 @@ const openRegistration = async (req, res, next) => {
     let emailsSent = 0;
     for (const roster of unsentRosters) {
       try {
+        if (!roster.invitationToken) {
+          roster.invitationToken = generateInvitationToken();
+          roster.tokenExpiresAt = election.registrationPeriod?.endDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        }
         await sendRosterInvitationEmail({
           email: roster.email,
           fullName: roster.fullName,
           electionTitle: election.title,
-          inviteToken: election.inviteToken,
+          inviteToken: roster.invitationToken,
           registrationDeadline: election.registrationPeriod?.endDate,
         });
         roster.invitationSent = true;
@@ -563,7 +544,6 @@ const openRegistration = async (req, res, next) => {
       message: `Registration is now open. Sent ${emailsSent} of ${unsentRosters.length} invitation email(s).`,
       emailsSent,
       total: unsentRosters.length,
-      inviteToken: election.inviteToken,
     });
   } catch (error) {
     next(error);
@@ -863,6 +843,14 @@ const getElectionResults = async (req, res, next) => {
       console.warn(`[getElectionResults] getWinner failed for election ${electionId}:`, wErr.message);
     }
 
+    // Fallback: If on-chain winner is empty or null, determine top candidate from vote counts if votes > 0
+    if (!winner && Array.isArray(candidates) && candidates.length > 0) {
+      const sorted = [...candidates].sort((a, b) => Number(b.voteCount) - Number(a.voteCount));
+      if (sorted[0] && Number(sorted[0].voteCount) > 0) {
+        winner = sorted[0].name;
+      }
+    }
+
     res.json({ electionId, winner, candidates });
   } catch (error) {
     next(error);
@@ -873,7 +861,6 @@ module.exports = {
   createElection,
   getElections,
   getElectionById,
-  getElectionByToken,
   getVerifierInviteByToken,
   getSetupSummary,
   uploadVoterRoster,

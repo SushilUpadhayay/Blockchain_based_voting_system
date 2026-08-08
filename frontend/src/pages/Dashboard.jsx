@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Clock, AlertTriangle, CalendarDays, CheckCircle, FileX, Mail, Phone, ShieldCheck, UserRound } from 'lucide-react';
+import { Clock, AlertTriangle, CalendarDays, CheckCircle, FileX, Mail, Phone, ShieldCheck, UserRound, Building2, UserCheck } from 'lucide-react';
 import { USER_STATUS, ROUTES } from '../constants';
 
 const getPhoneHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
@@ -56,6 +56,74 @@ const ElectionSchedulePanel = ({ schedule }) => {
           </div>
         ))}
       </dl>
+    </div>
+  );
+};
+
+const AdminContactPanel = ({ contacts }) => {
+  const adminContacts = Array.isArray(contacts) ? contacts : [];
+  if (adminContacts.length === 0) return null;
+
+  return (
+    <div
+      className="w-full mt-8 pt-6 border-t text-left"
+      style={{ borderColor: 'var(--border-color)' }}
+    >
+      <div className="flex items-center gap-2 mb-4">
+        <UserCheck className="w-5 h-5 text-purple-600" />
+        <h2 className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+          Election Administrator Contact
+        </h2>
+      </div>
+
+      <div>
+        {adminContacts.map((admin, index) => (
+          <div
+            key={admin._id || admin.email || index}
+            className={`flex items-start gap-3 ${index > 0 ? 'mt-4 pt-4 border-t' : ''}`}
+            style={index > 0 ? { borderColor: 'var(--border-color)' } : undefined}
+          >
+            <div className="w-10 h-10 rounded-full bg-purple-100 dark:bg-purple-950 flex items-center justify-center flex-shrink-0">
+              <UserRound className="w-5 h-5 text-purple-700 dark:text-purple-300" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold truncate" style={{ color: 'var(--text-color)' }}>
+                {admin.name || 'Election Administrator'}
+              </p>
+              {admin.organizationName && (
+                <p className="text-xs opacity-75 font-medium flex items-center gap-1 mt-0.5" style={{ color: 'var(--text-color)' }}>
+                  <Building2 className="w-3.5 h-3.5 text-purple-500" /> {admin.organizationName}
+                </p>
+              )}
+              <div className="mt-2 space-y-1.5 text-sm">
+                {admin.email && (
+                  <a
+                    href={`mailto:${admin.email}`}
+                    className="flex items-center gap-2 text-indigo-600 hover:text-indigo-700"
+                  >
+                    <Mail className="w-4 h-4 flex-shrink-0" />
+                    <span className="break-all">{admin.email}</span>
+                  </a>
+                )}
+                {admin.phone ? (
+                  <a
+                    href={getPhoneHref(admin.phone)}
+                    className="flex items-center gap-2 text-indigo-600 hover:text-indigo-700"
+                  >
+                    <Phone className="w-4 h-4 flex-shrink-0" />
+                    <span>{admin.phone}</span>
+                  </a>
+                ) : (
+                  <div className="flex items-center gap-2 opacity-60" style={{ color: 'var(--text-color)' }}>
+                    <Phone className="w-4 h-4 flex-shrink-0" />
+                    <span>Phone not provided</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -218,8 +286,10 @@ const StatusDashboard = () => {
   useEffect(() => {
     if (!isAuthenticated) {
       navigate(ROUTES.LOGIN);
+    } else if (user && user.role !== 'admin' && user.electionSchedule?.status === 'ended' && user.electionId) {
+      navigate(`/elections/${user.electionId}/results`, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, user, navigate]);
 
   if (!isAuthenticated || !user) return null;
 
@@ -230,6 +300,7 @@ const StatusDashboard = () => {
       <div style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} className="max-w-2xl w-full rounded-2xl p-8 shadow-xl text-center">
         <StatusView user={user} />
         <ElectionSchedulePanel schedule={user.electionSchedule} />
+        <AdminContactPanel contacts={user.adminContacts} />
         <VerifierContactPanel contacts={user.verifierContacts} />
       </div>
     </div>

@@ -46,6 +46,9 @@ const Login = () => {
       const targetPath = firstAdminRole?.role === 'verifier' ? `/elections/${targetId}/verifier` : `/elections/${targetId}/admin`;
       return <Navigate to={targetPath} replace />;
     }
+    if (user?.electionSchedule?.status === 'ended' && user?.electionId) {
+      return <Navigate to={`/elections/${user.electionId}/results`} replace />;
+    }
     return <Navigate to={ROUTES.DASHBOARD} replace />;
   }
 
@@ -59,12 +62,9 @@ const Login = () => {
 
     setLoading(true);
     try {
+      // Step 1: Validate email & fetch wallet challenge (NO OTP SENT YET)
       const response = await API.post('/auth/login', { email: email.trim().toLowerCase() });
-      const { requireSignature, walletAddress, signMessage, cooldownSeconds } = response.data;
-
-      if (cooldownSeconds && cooldownSeconds > 0) {
-        setCooldown(cooldownSeconds);
-      }
+      const { requireSignature, walletAddress, signMessage } = response.data;
 
       let signature = null;
       let message = null;
@@ -111,10 +111,22 @@ const Login = () => {
           params: [signMessage, currentWallet],
         });
         message = signMessage;
-        toast.success('Wallet signature verified!', { id: 'login-wallet' });
+        toast.success('Wallet signature captured!', { id: 'login-wallet' });
       }
 
-      toast.success('OTP sent to your email!', { id: 'login-wallet' });
+      // Step 2: Verify signature on backend & trigger OTP dispatch ONLY AFTER wallet match
+      toast.loading('Verifying signature & sending OTP...', { id: 'login-wallet' });
+      const verifyRes = await API.post('/auth/verify-signature', {
+        email: email.trim().toLowerCase(),
+        signature,
+        message,
+      });
+
+      if (verifyRes.data.cooldownSeconds && verifyRes.data.cooldownSeconds > 0) {
+        setCooldown(verifyRes.data.cooldownSeconds);
+      }
+
+      toast.success('Wallet verified! OTP sent to your email.', { id: 'login-wallet' });
       navigate(ROUTES.VERIFY_OTP, { state: { email: email.trim().toLowerCase(), signature, message } });
     } catch (error) {
       console.error('Voter login error:', error);

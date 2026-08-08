@@ -37,6 +37,11 @@ const VerifierRegister = () => {
 
   // Step 2 form
   const [formData, setFormData] = useState({ name: '', phone: '', inviteCode: '', password: '', confirmPassword: '' });
+  const [phoneError, setPhoneError] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
+
+  const phoneRegex = /^\d{10}$/;
+
   // Step 4 OTP
   const [otp, setOtp] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -62,8 +67,16 @@ const VerifierRegister = () => {
 
   const handleDetailsNext = (e) => {
     e.preventDefault();
+    setPhoneTouched(true);
     if (!formData.name.trim()) return toast.error('Name is required.');
-    if (!formData.phone.trim()) return toast.error('Phone number is required.');
+    if (!formData.phone.trim()) {
+      setPhoneError('Phone number is required.');
+      return toast.error('Phone number is required.');
+    }
+    if (!phoneRegex.test(formData.phone.trim())) {
+      setPhoneError('Phone number must contain exactly 10 digits.');
+      return toast.error('Phone number must contain exactly 10 digits.');
+    }
     if (!formData.inviteCode.trim()) return toast.error('One-time invitation code is required.');
     if (!formData.password || formData.password.length < 8)
       return toast.error('Password must be at least 8 characters.');
@@ -236,15 +249,44 @@ const VerifierRegister = () => {
 
               <div>
                 <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
-                  <Phone className="w-4 h-4 inline mr-1 text-indigo-500" />Phone
+                  <Phone className="w-4 h-4 inline mr-1 text-indigo-500" />Phone *
                 </label>
                 <input
-                  type="tel" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  placeholder="+1 555 000 0000"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={formData.phone}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setFormData({ ...formData, phone: digits });
+                    if (phoneTouched || phoneError) {
+                      if (!digits) {
+                        setPhoneError('Phone number is required.');
+                      } else if (digits.length !== 10) {
+                        setPhoneError('Phone number must contain exactly 10 digits.');
+                      } else {
+                        setPhoneError('');
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    setPhoneTouched(true);
+                    if (!formData.phone) {
+                      setPhoneError('Phone number is required.');
+                    } else if (formData.phone.length !== 10) {
+                      setPhoneError('Phone number must contain exactly 10 digits.');
+                    } else {
+                      setPhoneError('');
+                    }
+                  }}
+                  placeholder="9841234567"
                   required
                   className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none"
-                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: phoneError ? '#ef4444' : 'var(--border-color)' }}
                 />
+                {phoneError && (
+                  <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1">{phoneError}</p>
+                )}
               </div>
 
               <div>
@@ -290,7 +332,11 @@ const VerifierRegister = () => {
                 />
               </div>
 
-              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm transition-all mt-2">
+              <button
+                type="submit"
+                disabled={!!phoneError}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl text-sm transition-all mt-2"
+              >
                 Continue →
               </button>
             </form>

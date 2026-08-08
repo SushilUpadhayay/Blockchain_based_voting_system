@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Trophy, Award, ArrowLeft, BarChart2, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Trophy, Award, BarChart2, ShieldCheck, RefreshCw, ArrowLeft } from 'lucide-react';
 import API from '../api/api';
-import Navbar from '../components/Navbar';
+import { useAuth } from '../context/AuthContext';
 import { getAssetUrl } from '../utils/assetUrl';
 
 const ElectionResults = () => {
   const { electionId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -30,6 +31,18 @@ const ElectionResults = () => {
     }
   };
 
+  const isVerifier =
+    user?.role === 'admin' &&
+    (user?.adminRoles || []).some(
+      (r) => Number(r.electionId) === Number(electionId) && r.role === 'verifier'
+    );
+
+  const isAdmin =
+    user?.role === 'admin' &&
+    (user?.adminRoles || []).some(
+      (r) => Number(r.electionId) === Number(electionId) && r.role === 'superadmin'
+    );
+
   const totalVotes = results?.candidates?.reduce((sum, c) => sum + Number(c.voteCount), 0) || 0;
   const sortedCandidates = results?.candidates
     ? [...results.candidates].sort((a, b) => Number(b.voteCount) - Number(a.voteCount))
@@ -37,16 +50,25 @@ const ElectionResults = () => {
 
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
-      <Navbar />
-
       <main className="flex-1 max-w-5xl w-full mx-auto p-6 lg:p-8">
-        <button
-          onClick={() => navigate('/elections')}
-          className="inline-flex items-center gap-2 text-sm font-medium mb-6 opacity-70 hover:opacity-100 transition-opacity"
-          style={{ color: 'var(--text-color)' }}
-        >
-          <ArrowLeft className="w-4 h-4" /> Back to Election Portal
-        </button>
+        {/* Role-specific Navigation Back Buttons */}
+        {isVerifier && (
+          <button
+            onClick={() => navigate(`/elections/${electionId}/verifier`)}
+            className="inline-flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition-all mb-6"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back to Verifier Dashboard
+          </button>
+        )}
+
+        {isAdmin && !isVerifier && (
+          <button
+            onClick={() => navigate(`/elections/${electionId}/admin`)}
+            className="inline-flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition-all mb-6"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back to Admin Console
+          </button>
+        )}
 
         {loading ? (
           <div className="p-16 text-center">

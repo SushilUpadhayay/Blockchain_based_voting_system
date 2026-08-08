@@ -72,6 +72,8 @@ const VerifyOtp = () => {
       } else if (userData.status === USER_STATUS.BLOCKED) {
         toast.error('Your account has been permanently blocked.');
         navigate(ROUTES.LOGIN);
+      } else if (userData.electionSchedule?.status === 'ended' && userData.electionId) {
+        navigate(`/elections/${userData.electionId}/results`);
       } else if (userData.status === USER_STATUS.PENDING && userData.documentPath === 'pending_upload') {
         navigate(ROUTES.UPLOAD);
       } else {

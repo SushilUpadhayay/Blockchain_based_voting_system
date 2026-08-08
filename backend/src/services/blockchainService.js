@@ -186,17 +186,6 @@ const endElectionOnChain = async (electionId) => {
   }
 };
 
-const isVoterAuthorizedOnChain = async (electionId, walletAddress) => {
-  try {
-    const contract = await getReadOnlyContract();
-    const isRegistered = await contract.registeredVoters(Number(electionId), walletAddress);
-    return isRegistered;
-  } catch (error) {
-    console.error('[BlockchainService] isVoterAuthorizedOnChain error:', error.message);
-    throw new Error('Blockchain verification failed: ' + error.message);
-  }
-};
-
 const getElectionStatusOnChain = async (electionId) => {
   try {
     const contract = await getReadOnlyContract();
@@ -258,7 +247,6 @@ module.exports = {
   removeRegistrationVerifierOnChain,
   startElectionOnChain,
   endElectionOnChain,
-  isVoterAuthorizedOnChain,
   getElectionStatusOnChain,
   getCandidatesFromChain,
   getWinnerFromChain,
