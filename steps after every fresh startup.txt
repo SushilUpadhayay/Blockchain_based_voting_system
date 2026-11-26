@@ -1,0 +1,16 @@
+Start the Blockchain Node (in Terminal 1):
+npm run node
+Deploy and Initialize the Contract (in Terminal 2):
+npm run deploy
+npm run initialize
+Reset MetaMask:
+Follow the steps in Section 3 above (Settings → Advanced → Clear activity tab data).
+Start the Frontend & Backend: 
+cd backend
+npm run dev
+
+cd frontend
+npm run dev 
+
+Log in as admin, go to the Dashboard, and click Sync to Blockchain next to the voter. The backend will instantly sync the voter to the new contract, allowing them to log in successfully.
+

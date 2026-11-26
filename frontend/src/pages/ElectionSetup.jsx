@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -53,6 +53,7 @@ const ElectionSetup = () => {
 
   const [rosterFile, setRosterFile] = useState(null);
   const [rosterRowErrors, setRosterRowErrors] = useState([]);
+  const rosterInputRef = useRef(null);
 
   const [verifierName, setVerifierName] = useState('');
   const [verifierEmail, setVerifierEmail] = useState('');
@@ -110,6 +111,7 @@ const ElectionSetup = () => {
       formData.append('rosterFile', rosterFile);
       await uploadRoster(electionId, formData);
       setRosterFile(null);
+      if (rosterInputRef.current) rosterInputRef.current.value = '';
       fetchSetupSummary();
     } catch (err) {
       console.error('Roster upload error:', err);
@@ -351,10 +353,10 @@ const ElectionSetup = () => {
               {/* Required format info box — non-scrollable responsive layout */}
               <div className="mb-4 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40">
                 <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 mb-2 flex items-center gap-1.5">
-                  <FileSpreadsheet className="w-3.5 h-3.5" /> Required Excel Format — all 6 columns mandatory
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Required Excel Format — all 7 columns mandatory
                 </p>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                   {[
                     { label: 'Full Name', example: 'Ram Prasad Shrestha' },
                     { label: 'Email', example: 'voter@org.np' },
@@ -362,6 +364,7 @@ const ElectionSetup = () => {
                     { label: 'Citizenship Number', example: '1234-5678' },
                     { label: 'Date of Birth', example: '1990-04-15 (YYYY-MM-DD)' },
                     { label: 'Gender', example: 'Male / Female / Other' },
+                    { label: 'Address', example: 'Kathmandu, Ward 4' },
                   ].map((item) => (
                     <div
                       key={item.label}
@@ -378,7 +381,7 @@ const ElectionSetup = () => {
                 </div>
 
                 <p className="text-[10px] text-indigo-600 dark:text-indigo-400 mt-2.5 leading-relaxed">
-                  ⚠ All six columns are mandatory and must follow the above order (Left to right). Date of Birth must be <strong>YYYY-MM-DD</strong>. Any row missing a required field will reject the entire upload.
+                  ⚠ All seven columns are mandatory and must follow the above order (Left to right). Date of Birth must be <strong>YYYY-MM-DD</strong>. Any row missing a required field will reject the entire upload.
                 </p>
               </div>
 
@@ -396,10 +399,45 @@ const ElectionSetup = () => {
                 <form onSubmit={handleRosterUpload} className="space-y-3">
                   <div>
                     <label className="block text-xs font-bold mb-1" style={{ color: 'var(--text-color)' }}>Excel Roster File (.xlsx / .xls)</label>
-                    <input
-                      type="file" accept=".xlsx, .xls" onChange={(e) => { setRosterFile(e.target.files[0]); setRosterRowErrors([]); }}
-                      className="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:bg-indigo-50 file:text-indigo-700"
-                    />
+                    
+                    {!rosterFile ? (
+                      <input
+                        ref={rosterInputRef}
+                        type="file"
+                        accept=".xlsx, .xls"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            setRosterFile(e.target.files[0]);
+                            setRosterRowErrors([]);
+                          }
+                        }}
+                        className="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 transition-all cursor-pointer"
+                      />
+                    ) : (
+                      <div className="p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileSpreadsheet className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <div className="truncate">
+                            <p className="text-xs font-bold text-indigo-950 dark:text-indigo-200 truncate">{rosterFile.name}</p>
+                            <p className="text-[10px] text-indigo-600 dark:text-indigo-400">
+                              {(rosterFile.size / 1024).toFixed(1)} KB — Ready to import
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRosterFile(null);
+                            setRosterRowErrors([]);
+                            if (rosterInputRef.current) rosterInputRef.current.value = '';
+                          }}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors shrink-0"
+                          title="Cancel file selection"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="submit" disabled={submitting || contextLoading || !rosterFile}
