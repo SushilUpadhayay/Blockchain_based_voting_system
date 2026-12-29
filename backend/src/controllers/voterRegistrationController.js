@@ -1,5 +1,8 @@
+const Election = require('../models/Election');
+const { formatNepaliTime } = require('../utils/nepaliTime');
 const { getVoterByToken } = require('../services/invitationTokenService');
 const { compareFields, classifyMatch } = require('../services/matchingEngine');
+const { logEvent } = require('../utils/logger');
 const { verifySignature } = require('../services/walletService');
 
 const normalizeWallet = (addr) => (addr ? addr.toLowerCase().trim() : null);
@@ -28,8 +31,25 @@ const validateToken = async (token) => {
     return { valid: false };
   }
 
-  return { valid: true, voter };
+  if (voter.status === 'blocked') {
+    return { valid: false };
+  }
+
+  // Registration must have begun
+  const election = await Election.findOne({ electionId: voter.electionId });
+  const startDate = election?.registrationPeriod?.startDate;
+  if (startDate && new Date() < startDate) {
+    return { valid: false, notOpenMessage: `Registration opens on ${formatNepaliTime(startDate)}. Please use this link again after that time.` };
+  }
+
+  return { valid: true, voter, election };
 };
+
+// 400, not 403: the frontend treats 403 as a lost session and leaves the page
+const sendInvalidToken = (res, result) =>
+  result.notOpenMessage
+    ? res.status(400).json({ message: result.notOpenMessage, notOpenYet: true })
+    : res.status(404).json({ message: 'Invalid or expired invitation link.' });
 
 /**
  * @desc    Validate per-voter invitation token and return basic election info
@@ -42,11 +62,10 @@ const validateVoterToken = async (req, res, next) => {
     const result = await validateToken(token);
 
     if (!result.valid) {
-      return res.status(404).json({ message: 'Invalid or expired invitation link.' });
+      return sendInvalidToken(res, result);
     }
 
-    const Election = require('../models/Election');
-    const election = await Election.findOne({ electionId: result.voter.electionId });
+    const { election } = result;
 
     return res.json({
       valid: true,
@@ -70,7 +89,7 @@ const submitVoterRegistration = async (req, res, next) => {
     const result = await validateToken(token);
 
     if (!result.valid) {
-      return res.status(404).json({ message: 'Invalid or expired invitation link.' });
+      return sendInvalidToken(res, result);
     }
 
     const { fullName, employeeId, citizenshipNumber, dateOfBirth, address, walletAddress, signature, message } = req.body;
@@ -115,12 +134,19 @@ const submitVoterRegistration = async (req, res, next) => {
     voter.matchDetails = matchDetails;
     voter.matchResult = matchResult;
 
+    // A rejected voter who registers again goes back into the review queue
+    if (voter.status === 'rejected') {
+      voter.status = 'pending';
+      voter.rejectionReason = null;
+    }
+
     // Increment failedAttemptCount if classified as manual_review
     if (matchResult === 'manual_review') {
       voter.failedAttemptCount = (voter.failedAttemptCount || 0) + 1;
     }
 
     await voter.save();
+    logEvent('voter.registration_submitted', { electionId: voter.electionId, voterId: voter._id, matchResult });
 
     return res.json({ received: true, matchResult });
   } catch (error) {

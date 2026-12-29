@@ -81,7 +81,7 @@ async function run() {
       voters.push(v);
     }
 
-    // --- Simulate submissions via POST /api/register-v2/:token ---
+    // Simulate submissions via POST /api/register-v2/:token
     console.log('\n--- Submitting registrations via v2 endpoint ---');
     const submissions = [
       // full_match: all fields match exactly
@@ -97,14 +97,14 @@ async function run() {
       console.log(`Submission ${s.idx}: status=${res.status}, body=`, res.body);
     }
 
-    // --- Scenario 1: GET all v2-registrations (no tier filter) ---
+    // Scenario 1: GET all v2-registrations (no tier filter)
     console.log('\n--- Scenario 1: GET all v2-registrations (no tier filter) ---');
     // Bypass auth with direct DB query for this read-only check
     const all = await VoterRoster.find({ electionId: TEST_ELECTION_ID, matchResult: { $ne: null } });
     console.log('All matchResults:', all.map(v => `${v.email}: ${v.matchResult}`));
     if (all.length !== 3) throw new Error(`Expected 3 registrations, got ${all.length}`);
 
-    // --- Scenario 2: Tier filtering ---
+    // Scenario 2: Tier filtering
     console.log('\n--- Scenario 2: Tier filtering assertions ---');
     const fullMatches = await VoterRoster.find({ electionId: TEST_ELECTION_ID, matchResult: 'full_match' });
     const partialMatches = await VoterRoster.find({ electionId: TEST_ELECTION_ID, matchResult: 'partial_match' });
@@ -118,7 +118,7 @@ async function run() {
       throw new Error('Tier filtering assertion failed');
     }
 
-    // --- Scenario 3: Bulk approve non-full_match tier must be rejected ---
+    // Scenario 3: Bulk approve non-full_match tier must be rejected
     console.log('\n--- Scenario 3: Bulk approve restricted to full_match (no auth guard for test - direct DB layer check) ---');
     const partialVoter = partialMatches[0];
     if (partialVoter.status === 'approved') {
@@ -126,7 +126,7 @@ async function run() {
     }
     console.log(`partial_match voter status: ${partialVoter.status} (correct: pending/null)`);
 
-    // --- Scenario 4: Reject endpoint logic (direct) ---
+    // Scenario 4: Reject endpoint logic (direct)
     console.log('\n--- Scenario 4: Reject v2 voter (DB-level) ---');
     const voterToReject = manualReviews[0];
     voterToReject.status = 'rejected';
@@ -139,7 +139,7 @@ async function run() {
       throw new Error('Rejection DB state check failed');
     }
 
-    // --- Scenario 5: matchDetails shape validation ---
+    // Scenario 5: matchDetails shape validation
     console.log('\n--- Scenario 5: matchDetails shape validation ---');
     const fullMatchVoter = fullMatches[0];
     const detail = fullMatchVoter.matchDetails;

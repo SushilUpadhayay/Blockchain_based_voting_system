@@ -9,9 +9,7 @@ import {
 } from 'lucide-react';
 import API from '../api/api';
 
-/* ─────────────────────────────────────────────────────────────────
-   HELPERS
-───────────────────────────────────────────────────────────────── */
+/* HELPERS */
 const fmt = (d) =>
   d ? new Date(d).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
@@ -47,9 +45,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-/* ─────────────────────────────────────────────────────────────────
-   VOTER DETAILS MODAL
-───────────────────────────────────────────────────────────────── */
+/* VOTER DETAILS MODAL */
 const FIELD_META = [
   { key: 'citizenshipNumber', label: 'Citizenship No.', Icon: Fingerprint, strong: true },
   { key: 'fullName',          label: 'Full Name',       Icon: User,        strong: false },
@@ -233,6 +229,15 @@ const VoterDetailsModal = ({ voter, onClose, onApprove, onReject, onBlock, actio
           <div className="px-5 py-4 border-t text-center" style={{ borderColor: 'var(--border-color)' }}>
             <StatusBadge status={voter.status} />
             <p className="text-[11px] opacity-50 mt-1" style={{ color: 'var(--text-color)' }}>This registration has already been actioned.</p>
+            {isApproved && (
+              <button
+                onClick={() => onBlock(voter)}
+                disabled={actionLoading}
+                className="mt-3 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold bg-slate-700 hover:bg-slate-800 text-white transition-all disabled:opacity-50"
+              >
+                <Ban className="w-4 h-4" /> Block and remove voting access
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -240,9 +245,7 @@ const VoterDetailsModal = ({ voter, onClose, onApprove, onReject, onBlock, actio
   );
 };
 
-/* ─────────────────────────────────────────────────────────────────
-   REJECT / BLOCK / APPROVE WALLET MODALS
-───────────────────────────────────────────────────────────────── */
+/* REJECT / BLOCK MODALS */
 const RejectModal = ({ modal, setModal, onConfirm, loading }) => {
   if (!modal.isOpen) return null;
   return (
@@ -316,45 +319,7 @@ const BlockModal = ({ modal, setModal, onConfirm, loading }) => {
   );
 };
 
-const ApproveWalletModal = ({ modal, setModal, onConfirm, loading }) => {
-  if (!modal.isOpen) return null;
-  return (
-    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 space-y-4 shadow-2xl">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950"><Check className="w-5 h-5 text-emerald-600" /></div>
-          <div>
-            <h3 className="text-base font-bold" style={{ color: 'var(--text-color)' }}>Approve & Link Wallet</h3>
-            <p className="text-xs opacity-60" style={{ color: 'var(--text-color)' }}>{modal.voter?.fullName}</p>
-          </div>
-        </div>
-        <p className="text-xs opacity-70" style={{ color: 'var(--text-color)' }}>Enter the voter's MetaMask wallet address to authorize them on-chain.</p>
-        <input
-          type="text"
-          placeholder="0x..."
-          value={modal.walletAddress}
-          onChange={(e) => setModal(m => ({ ...m, walletAddress: e.target.value }))}
-          className="w-full p-3 rounded-xl border text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)', color: 'var(--text-color)' }}
-        />
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setModal({ isOpen: false, voter: null, walletAddress: '' })}
-            className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700" style={{ color: 'var(--text-color)' }}>
-            Cancel
-          </button>
-          <button onClick={() => onConfirm(modal.voter._id, modal.walletAddress)} disabled={loading || !modal.walletAddress}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">
-            Confirm On-Chain Approval
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ─────────────────────────────────────────────────────────────────
-   STAT CARD
-───────────────────────────────────────────────────────────────── */
+/* STAT CARD */
 const colorMap = {
   indigo:  { bg: 'bg-indigo-50 dark:bg-indigo-950/40',   border: 'border-indigo-200 dark:border-indigo-800',   icon: 'text-indigo-500',                          val: 'text-indigo-700 dark:text-indigo-200' },
   blue:    { bg: 'bg-blue-50 dark:bg-blue-950/40',       border: 'border-blue-200 dark:border-blue-800',       icon: 'text-blue-500',                            val: 'text-blue-700 dark:text-blue-200'     },
@@ -375,9 +340,7 @@ const StatCard = ({ label, value, Icon, color }) => {
   );
 };
 
-/* ─────────────────────────────────────────────────────────────────
-   MAIN COMPONENT
-───────────────────────────────────────────────────────────────── */
+/* MAIN COMPONENT */
 const PAGE_SIZE = 50;
 
 const V2RegistrationsTab = ({ electionId, onRefresh }) => {
@@ -405,9 +368,8 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
   const [detailsModal, setDetailsModal] = useState(null);  // voter object | null
   const [rejectModal,  setRejectModal]  = useState({ isOpen: false, voter: null, reason: '' });
   const [blockModal,   setBlockModal]   = useState({ isOpen: false, voter: null, reason: '' });
-  const [approveModal, setApproveModal] = useState({ isOpen: false, voter: null, walletAddress: '' });
 
-  /* ── Fetchers ── */
+  /* Fetchers */
   const fetchRegistrations = useCallback(async () => {
     try {
       setLoading(true);
@@ -450,23 +412,22 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
   useEffect(() => { fetchRegistrations(); }, [fetchRegistrations]);
   useEffect(() => { if (activeSection === 'tracking') fetchTrackingData(); }, [activeSection, fetchTrackingData]);
 
-  /* ── Actions ── */
+  /* Actions */
   const handleApproveClick = (voter) => {
     setDetailsModal(null);
     if (!voter.walletAddress) {
-      setApproveModal({ isOpen: true, voter, walletAddress: '' });
+      toast.error('This voter has not registered a wallet yet. They must submit the registration form first.');
     } else {
-      executeApprove(voter._id, voter.walletAddress);
+      executeApprove(voter._id);
     }
   };
 
-  const executeApprove = async (voterId, walletAddress) => {
+  const executeApprove = async (voterId) => {
     try {
       setActionLoading(true);
       toast.loading('Authorizing on-chain…', { id: 'appr' });
-      const res = await API.post(`/admin/elections/${electionId}/registrations/${voterId}/approve`, { walletAddress });
+      const res = await API.post(`/admin/elections/${electionId}/registrations/${voterId}/approve`);
       toast.success(res.data.message || 'Voter approved!', { id: 'appr' });
-      setApproveModal({ isOpen: false, voter: null, walletAddress: '' });
       fetchRegistrations();
       if (activeSection === 'tracking') fetchTrackingData();
       if (onRefresh) onRefresh();
@@ -530,7 +491,7 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
     }
   };
 
-  /* ── Filtering + Pagination ── */
+  /* Filtering + Pagination */
   const filterVoters = (list, q) => {
     if (!q.trim()) return list;
     const lq = q.toLowerCase();
@@ -550,7 +511,7 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
   /* reset page on search / tier change */
   useEffect(() => setCurrentPage(1), [searchQuery, activeTier]);
 
-  /* ─────────── TIER TABS CONFIG ─────────── */
+  /* TIER TABS CONFIG */
   const tierTabs = [
     { id: 'all',           label: 'All',           countKey: 'all',           color: 'indigo',  Icon: ClipboardList },
     { id: 'full_match',    label: 'Full Match',     countKey: 'full_match',    color: 'emerald', Icon: CheckCircle  },
@@ -565,11 +526,11 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
     manual_review: 'bg-red-600',
   };
 
-  /* ─────────── RENDER ─────────── */
+  /* RENDER */
   return (
     <div className="space-y-5">
 
-      {/* ══ TOP: Section Toggle ══ */}
+      {/* TOP: Section Toggle */}
       <div className="flex gap-2 p-1 rounded-2xl border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}>
         {[
           { id: 'review',   label: 'Registration Review',   Icon: FileText      },
@@ -590,9 +551,7 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
         ))}
       </div>
 
-      {/* ══════════════════════════════════════════
-          REGISTRATION REVIEW
-      ══════════════════════════════════════════ */}
+      {/* REGISTRATION REVIEW */}
       {activeSection === 'review' && (
         <div className="space-y-4">
 
@@ -767,9 +726,7 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
         </div>
       )}
 
-      {/* ══════════════════════════════════════════
-          REGISTRATION TRACKING
-      ══════════════════════════════════════════ */}
+      {/* REGISTRATION TRACKING */}
       {activeSection === 'tracking' && (
         <div className="space-y-5">
 
@@ -915,7 +872,7 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
         </div>
       )}
 
-      {/* ══ VOTER DETAILS MODAL ══ */}
+      {/* VOTER DETAILS MODAL */}
       {detailsModal && (
         <VoterDetailsModal
           voter={detailsModal}
@@ -927,10 +884,9 @@ const V2RegistrationsTab = ({ electionId, onRefresh }) => {
         />
       )}
 
-      {/* ══ ACTION MODALS ══ */}
+      {/* ACTION MODALS */}
       <RejectModal  modal={rejectModal}  setModal={setRejectModal}  onConfirm={executeReject}  loading={actionLoading} />
       <BlockModal   modal={blockModal}   setModal={setBlockModal}   onConfirm={executeBlock}   loading={actionLoading} />
-      <ApproveWalletModal modal={approveModal} setModal={setApproveModal} onConfirm={executeApprove} loading={actionLoading} />
     </div>
   );
 };

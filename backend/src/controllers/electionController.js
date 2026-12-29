@@ -7,12 +7,15 @@ const User = require('../models/User');
 const VerifierInvite = require('../models/VerifierInvite');
 const { sendRosterInvitationEmail, sendVerifierInvitationEmail, sendElectionCreatedEmail } = require('../services/otpService');
 const { generateInvitationToken } = require('../services/invitationTokenService');
-const { assertUserCanUseRole, getRoleConflict, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
+const { logEvent } = require('../utils/logger');
+const { assertUserCanUseRole, describeRoles, getRoleConflict, getUserRoleKinds, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const {
   getCandidatesFromChain,
   getElectionStatusOnChain,
   getWinnerFromChain,
   getElectionSuperAdminOnChain,
+  getVotingPeriodOnChain,
+  getElectionEventTxHash,
 } = require('../services/blockchainService');
 
 const getCandidatesWithMetadata = async (electionId) => {
@@ -43,7 +46,6 @@ const createElection = async (req, res, next) => {
       title,
       description,
       registrationPeriod,
-      votingPeriod,
       electionId: rawElectionId,
       txHash,
       superAdminWallet,
@@ -109,6 +111,8 @@ const createElection = async (req, res, next) => {
       throw new Error('On-chain superAdmin does not match the authenticated Election Administrator wallet.');
     }
 
+    const votingPeriod = await getVotingPeriodOnChain(electionId);
+
     // Create MongoDB document
     const election = await Election.create({
       electionId,
@@ -118,12 +122,13 @@ const createElection = async (req, res, next) => {
       txHash: cleanTxHash,
       verifiers: [],
       registrationPeriod: registrationPeriod || {},
-      votingPeriod: votingPeriod || {},
+      votingPeriod,
       status: 'draft',
     });
 
     req.user.addElectionRole(electionId, 'superadmin');
     await req.user.save();
+    logEvent('election.created', { electionId, by: req.user._id, txHash: cleanTxHash });
 
     sendElectionCreatedEmail({
       email: req.user.email,
@@ -301,7 +306,7 @@ const uploadVoterRoster = async (req, res, next) => {
     }
 
     // Parse Excel file server-side using xlsx package
-    const workbook = xlsx.readFile(req.file.path);
+    const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
     const firstSheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[firstSheetName];
     const rows = xlsx.utils.sheet_to_json(worksheet, { defval: '' });
@@ -467,6 +472,8 @@ const uploadVoterRoster = async (req, res, next) => {
       importedCount++;
     }
 
+    logEvent('roster.uploaded', { electionId, voters: importedCount, by: req.user._id });
+
     // NOTE: Status is NOT flipped here. Call POST /:electionId/open-registration
     // when ready to open registration and dispatch invitation emails.
     res.json({
@@ -508,6 +515,7 @@ const openRegistration = async (req, res, next) => {
       // Still flip the status even if no voters to email (edge case: empty roster)
       election.status = 'registration_open';
       await election.save();
+      logEvent('election.registration_opened', { electionId, voters: 0, by: req.user._id });
       return res.json({
         message: 'Registration is now open. No roster entries found to email.',
         emailsSent: 0,
@@ -517,6 +525,7 @@ const openRegistration = async (req, res, next) => {
     // Flip status first so the register link is live before emails arrive
     election.status = 'registration_open';
     await election.save();
+    logEvent('election.registration_opened', { electionId, voters: unsentRosters.length, by: req.user._id });
 
     let emailsSent = 0;
     for (const roster of unsentRosters) {
@@ -525,16 +534,17 @@ const openRegistration = async (req, res, next) => {
           roster.invitationToken = generateInvitationToken();
           roster.tokenExpiresAt = election.registrationPeriod?.endDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
         }
-        await sendRosterInvitationEmail({
+        const sent = await sendRosterInvitationEmail({
           email: roster.email,
           fullName: roster.fullName,
           electionTitle: election.title,
           inviteToken: roster.invitationToken,
+          registrationStart: election.registrationPeriod?.startDate,
           registrationDeadline: election.registrationPeriod?.endDate,
         });
-        roster.invitationSent = true;
+        roster.invitationSent = sent; // false when the mail server refused it
         await roster.save();
-        emailsSent++;
+        if (sent) emailsSent++;
       } catch (mailErr) {
         console.error(`[openRegistration] Failed to send invite to ${roster.email}:`, mailErr.message);
       }
@@ -706,6 +716,7 @@ const removeVerifier = async (req, res, next) => {
       );
     }
 
+    logEvent('verifier.removed', { electionId, by: req.user._id });
     res.json({ message: 'Registration verifier removed successfully', verifiers: election?.verifiers || [] });
   } catch (error) {
     next(error);
@@ -785,6 +796,11 @@ const startElection = async (req, res, next) => {
 
     election.status = 'voting_active';
     await election.save();
+    logEvent('election.started', {
+      electionId,
+      by: req.user._id,
+      txHash: await getElectionEventTxHash('ElectionStarted', electionId),
+    });
 
     res.json({
       message: 'Election started successfully',
@@ -817,6 +833,11 @@ const endElection = async (req, res, next) => {
 
     election.status = 'ended';
     await election.save();
+    logEvent('election.ended', {
+      electionId,
+      by: req.user._id,
+      txHash: await getElectionEventTxHash('ElectionEnded', electionId),
+    });
 
     res.json({
       message: 'Election ended successfully',

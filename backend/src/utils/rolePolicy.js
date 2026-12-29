@@ -49,5 +49,6 @@ module.exports = {
   getUserRoleKinds,
   getRoleConflict,
   describeRole,
+  describeRoles,
   assertUserCanUseRole,
 };
