@@ -1,4 +1,4 @@
-# 🗳️ Secure Blockchain-Based Voting System
+# 🗳️ VoteChain: Blockchain-Based Voting System
 
 > **VoteChain** is a full-stack, decentralized, tamper-proof voting platform that blends on-chain cryptographic integrity with off-chain identity verification. By recording votes directly on an Ethereum smart contract and safeguarding entry via a multi-factor system (Email OTP + MetaMask Cryptographic Signatures), VoteChain ensures absolute transparency, guaranteed one-person-one-vote enforcement, and total resilience against election tampering.
 

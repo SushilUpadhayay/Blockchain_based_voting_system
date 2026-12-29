@@ -29,7 +29,7 @@ const sendOTP = async (user, otp, purpose = 'login') => {
     const mailOptions = {
       from: process.env.EMAIL_USER,
       to: user.email,
-      subject: `Your ${purpose.toUpperCase()} OTP for Blockchain Voting System`,
+      subject: `Your ${purpose.toUpperCase()} OTP for VoteChain`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
           <h2 style="color: #4CAF50; text-align: center;">Secure Voting System</h2>
