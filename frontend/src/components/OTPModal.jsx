@@ -17,7 +17,7 @@ import API from '../api/api';
  * Props:
  *   isOpen     — whether the modal is visible
  *   onClose    — callback to close the modal
- *   onVerified — callback called on successful OTP verification
+ *   onVerified — called with the signed voting permit after successful OTP verification
  *   electionId — target election ID
  *   purpose    — 'voting' (default) — determines which endpoint is used
  */
@@ -61,9 +61,9 @@ const OTPModal = ({ isOpen, onClose, onVerified, electionId, purpose = 'voting' 
 
     setLoading(true);
     try {
-      await API.post('/auth/verify-vote-otp', { electionId, otp });
+      const res = await API.post('/auth/verify-vote-otp', { electionId, otp });
       toast.success('OTP verified successfully!');
-      onVerified();
+      onVerified(res.data.permit);
       onClose();
     } catch (error) {
       console.error('OTP Verification Error:', error);

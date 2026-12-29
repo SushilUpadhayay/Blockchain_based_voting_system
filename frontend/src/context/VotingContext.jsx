@@ -13,12 +13,12 @@ import { useAuth } from './AuthContext';
 import OTPModal from '../components/OTPModal';
 import API from '../api/api';
 
-// ── Network config (from .env) ──
+// Network config (from .env)
 const REQUIRED_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
 const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545';
 const CHAIN_NAME = import.meta.env.VITE_CHAIN_NAME ?? 'Hardhat Local';
 
-// ── Context ──
+// Context
 const VotingContext = createContext();
 
 export const useVoting = () => useContext(VotingContext);
@@ -39,7 +39,7 @@ export const VotingProvider = ({ children }) => {
   const [pendingCandidateId, setPendingCandidateId] = useState(null);
   const [winner, setWinner] = useState(null);
 
-  // ── Helpers ──
+  // Helpers
   const checkNetwork = useCallback(async (provider) => {
     const network = await provider.getNetwork();
     const currentChainId = Number(network.chainId);
@@ -87,7 +87,7 @@ export const VotingProvider = ({ children }) => {
     return new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
   }, [checkNetwork]);
 
-  // ── Data loaders ──
+  // Data loaders
   const loadCandidates = useCallback(async (electionId, contractInstance) => {
     if (!electionId) return;
     const eId = Number(electionId);
@@ -164,7 +164,7 @@ export const VotingProvider = ({ children }) => {
     }
   }, [getContract, loadCandidates]);
 
-  // ── Wallet ──
+  // Wallet
   const connectWallet = async () => {
     try {
       if (!window.ethereum) return toast.error('Install MetaMask first.');
@@ -194,7 +194,7 @@ export const VotingProvider = ({ children }) => {
     }
   }, [loadInitialData]);
 
-  // ── Voter action ──
+  // Voter action
   const vote = async (electionId, candidateId) => {
     const toastId = 'vote';
     try {
@@ -227,7 +227,7 @@ export const VotingProvider = ({ children }) => {
     }
   };
 
-  const executeVoteOnChain = async (electionId, candidateId) => {
+  const executeVoteOnChain = async (electionId, candidateId, permit) => {
     const toastId = 'vote';
     try {
       if (!window.ethereum) {
@@ -251,7 +251,7 @@ export const VotingProvider = ({ children }) => {
       if (!contract) return;
 
       toast.loading('Submitting vote to blockchain…', { id: toastId });
-      const tx = await contract.vote(Number(electionId), candidateId);
+      const tx = await contract.vote(Number(electionId), candidateId, permit.deadline, permit.signature);
       await tx.wait();
 
       toast.success('Vote cast successfully!', { id: toastId });
@@ -267,13 +267,13 @@ export const VotingProvider = ({ children }) => {
     }
   };
 
-  const onOtpVerified = () => {
+  const onOtpVerified = (permit) => {
     if (pendingElectionId !== null && pendingCandidateId !== null) {
-      executeVoteOnChain(pendingElectionId, pendingCandidateId);
+      executeVoteOnChain(pendingElectionId, pendingCandidateId, permit);
     }
   };
 
-  // ── Election Admin actions ──
+  // Election Admin actions
   const createElection = async (electionData) => {
     try {
       setIsLoading(true);
@@ -508,7 +508,7 @@ export const VotingProvider = ({ children }) => {
     }
   };
 
-  // ── Lifecycle ──
+  // Lifecycle
   useEffect(() => {
     checkIfWalletIsConnected();
 

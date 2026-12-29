@@ -7,7 +7,7 @@ async function main() {
   console.log("  Initializing Voting Contract");
   console.log("=".repeat(50));
 
-  // ── Read deployed address ──
+  // Read deployed address
   const addressFile = path.join(
     __dirname,
     "../frontend/src/utils/deployed-address.json"
@@ -25,7 +25,7 @@ async function main() {
   console.log(`\nContract  : ${address}`);
   console.log(`Chain ID  : ${chainId}`);
 
-  // ── Connect to contract ──
+  // Connect to contract
   const [admin, voter1, voter2] = await hre.ethers.getSigners();
   console.log(`Admin     : ${admin.address} (Account #0)`);
   console.log(`Voter 1   : ${voter1.address} (Account #1)`);
@@ -34,11 +34,11 @@ async function main() {
   const Voting = await hre.ethers.getContractFactory("Voting");
   const voting = Voting.attach(address);
 
-  // ── Verify contract is reachable ──
+  // Verify contract is reachable
   const count = await voting.getElectionCount();
   console.log(`\nElection count: ${count.toString()} (fresh contract)`);
 
-  // ── No auto-initialization ──
+  // No auto-initialization
   console.log("\n" + "=".repeat(50));
   console.log("  Initialization Complete");
   console.log("=".repeat(50));

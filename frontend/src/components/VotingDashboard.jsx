@@ -193,7 +193,7 @@ const VotingDashboard = () => {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300" style={{ backgroundColor: 'var(--bg-color)' }}>
 
-      {/* ── Network Error Banner ── */}
+      {/* Network Error Banner */}
       {currentAccount && !networkOk && (
         <div className="bg-red-600 text-white px-6 py-3 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" />
@@ -208,7 +208,7 @@ const VotingDashboard = () => {
         </div>
       )}
 
-      {/* ── Contract Not Found Banner ── */}
+      {/* Contract Not Found Banner */}
       {currentAccount && networkOk && !contractFound && (
         <div className="bg-orange-500 text-white px-6 py-3 flex items-start gap-3">
           <ServerCrash className="w-5 h-5 mt-0.5 flex-shrink-0" />
@@ -222,7 +222,7 @@ const VotingDashboard = () => {
         </div>
       )}
 
-      {/* ── Main ── */}
+      {/* Main */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 lg:p-8">
 
         {/* Header */}
@@ -293,7 +293,7 @@ const VotingDashboard = () => {
           </div>
 
         ) : electionEnded ? (
-          /* ── ELECTION RESULTS VIEW ── */
+          /* ELECTION RESULTS VIEW */
           <div className="space-y-6">
             {/* Results Header */}
             <div className="bg-gradient-to-br from-indigo-600 to-purple-700 rounded-2xl p-8 text-white shadow-xl flex items-center justify-between">
@@ -389,7 +389,7 @@ const VotingDashboard = () => {
           </div>
 
         ) : (
-          /* ── LIVE VOTING GRID ── */
+          /* LIVE VOTING GRID */
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {candidates.map((candidate) => (
               <CandidateCard
@@ -401,7 +401,7 @@ const VotingDashboard = () => {
           </div>
         )}
 
-        {/* ── Responsible Personnel Contacts Footer ── */}
+        {/* Responsible Personnel Contacts Footer */}
         <div className="mt-14 pt-8 border-t space-y-6" style={{ borderColor: 'var(--border-color)' }}>
           <div className="text-center sm:text-left">
             <h2 className="text-base font-extrabold flex items-center justify-center sm:justify-start gap-2" style={{ color: 'var(--text-color)' }}>
