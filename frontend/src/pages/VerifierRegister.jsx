@@ -14,6 +14,7 @@ import {
   Key,
 } from 'lucide-react';
 import API from '../api/api';
+import { getErrorMessage } from '../utils/errorMessage';
 import { useAuth } from '../context/AuthContext';
 
 const STEPS = {
@@ -121,7 +122,7 @@ const VerifierRegister = () => {
       });
       toast.success('OTP sent to your email!');
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Wallet connection failed.', { id: 'wallet' });
+      toast.error(getErrorMessage(err, 'Wallet connection failed.'), { id: 'wallet' });
       setStep(STEPS.WALLET);
     } finally {
       setSubmitting(false);
@@ -150,7 +151,7 @@ const VerifierRegister = () => {
     }
   };
 
-  // ─── Render helpers ────────────────────────────────────────────────────────
+  // Render helpers
 
   const StepDot = ({ num, active, done }) => (
     <div
@@ -215,7 +216,7 @@ const VerifierRegister = () => {
 
         <div className="rounded-2xl border p-8 shadow-xl" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}>
 
-          {/* ── Step 2: Account details ─────────────────────────────────── */}
+          {/* Step 2: Account details */}
           {step === STEPS.DETAILS && (
             <form onSubmit={handleDetailsNext} className="space-y-5">
               <h2 className="text-xl font-bold mb-4" style={{ color: 'var(--text-color)' }}>
@@ -342,7 +343,7 @@ const VerifierRegister = () => {
             </form>
           )}
 
-          {/* ── Step 3: Wallet connect ──────────────────────────────────── */}
+          {/* Step 3: Wallet connect */}
           {step === STEPS.WALLET && (
             <div className="space-y-6 text-center">
               <h2 className="text-xl font-bold" style={{ color: 'var(--text-color)' }}>
@@ -367,7 +368,7 @@ const VerifierRegister = () => {
             </div>
           )}
 
-          {/* ── Step 4: OTP ────────────────────────────────────────────── */}
+          {/* Step 4: OTP */}
           {step === STEPS.OTP && (
             <form onSubmit={handleVerifyOtp} className="space-y-5">
               <h2 className="text-xl font-bold" style={{ color: 'var(--text-color)' }}>
@@ -395,7 +396,7 @@ const VerifierRegister = () => {
             </form>
           )}
 
-          {/* ── Done ───────────────────────────────────────────────────── */}
+          {/* Done */}
           {step === STEPS.DONE && (
             <div className="text-center space-y-4 py-4">
               <CheckCircle2 className="w-16 h-16 text-emerald-500 mx-auto" />

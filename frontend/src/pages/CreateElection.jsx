@@ -15,6 +15,7 @@ import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
+import { getErrorMessage } from '../utils/errorMessage';
 
 const STEPS = {
   ELECTION: 1,
@@ -204,7 +205,7 @@ const CreateElection = () => {
       setStep(STEPS.OTP_VERIFY);
     } catch (err) {
       console.error('Wallet connect / registration init error:', err);
-      toast.error(err.response?.data?.message || err.message || 'Wallet signature failed.', { id: 'wallet-step' });
+      toast.error(getErrorMessage(err, 'Wallet signature failed.'), { id: 'wallet-step' });
       setStep(STEPS.WALLET);
     } finally {
       setSubmitting(false);
@@ -343,7 +344,7 @@ const CreateElection = () => {
       navigate(`/elections/${electionId}/setup`);
     } catch (err) {
       console.error('OTP verify error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Election creation failed.');
+      toast.error(getErrorMessage(err, 'Election creation failed.'));
       toast.dismiss('create-election-chain');
       toast.dismiss('create-election-save');
     } finally {
