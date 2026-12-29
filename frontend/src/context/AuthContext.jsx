@@ -13,7 +13,7 @@ export const AuthProvider = ({ children }) => {
 
   const isAuthenticated = !!token && !!user;
 
-  // ── Token helpers
+  // Token helpers
   const setToken = (newToken) => {
     setTokenState(newToken);
     if (newToken) {
@@ -23,7 +23,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // ── Login 
+  // Login
   const login = (newToken, userData) => {
     setToken(newToken);
     if (userData) {
@@ -33,7 +33,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // ── Logout
+  // Logout
   const logout = (showToast = true) => {
     setToken(null);
     setUser(null);
@@ -47,7 +47,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // ── Validate stored token and load user profile on startup
+  // Validate stored token and load user profile on startup
   useEffect(() => {
     const checkAuth = async () => {
       const storedToken = sessionStorage.getItem('token');
