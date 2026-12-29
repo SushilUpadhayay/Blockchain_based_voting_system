@@ -15,6 +15,7 @@ import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
+import { getErrorMessage } from '../utils/errorMessage';
 
 const STEPS = {
   ELECTION: 1,
@@ -103,7 +104,7 @@ const CreateElection = () => {
   // Step 4: OTP
   const [otp, setOtp] = useState('');
 
-  // ── Step Handlers ──────────────────────────────────────────────────────────
+  // Step Handlers
 
   const handleStep1Next = (e) => {
     e.preventDefault();
@@ -204,7 +205,7 @@ const CreateElection = () => {
       setStep(STEPS.OTP_VERIFY);
     } catch (err) {
       console.error('Wallet connect / registration init error:', err);
-      toast.error(err.response?.data?.message || err.message || 'Wallet signature failed.', { id: 'wallet-step' });
+      toast.error(getErrorMessage(err, 'Wallet signature failed.'), { id: 'wallet-step' });
       setStep(STEPS.WALLET);
     } finally {
       setSubmitting(false);
@@ -275,7 +276,12 @@ const CreateElection = () => {
     const title = electionDetails.title.trim();
 
     toast.loading('Confirm election creation in MetaMask...', { id: 'create-election-chain' });
-    const tx = await contract.createElection(title);
+    const toUnixSeconds = (value) => Math.floor(new Date(value).getTime() / 1000);
+    const tx = await contract.createElection(
+      title,
+      toUnixSeconds(electionDetails.votingStartDate),
+      toUnixSeconds(electionDetails.votingEndDate)
+    );
 
     toast.loading('Creating election on blockchain...', { id: 'create-election-chain' });
     const receipt = await tx.wait();
@@ -343,7 +349,7 @@ const CreateElection = () => {
       navigate(`/elections/${electionId}/setup`);
     } catch (err) {
       console.error('OTP verify error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Election creation failed.');
+      toast.error(getErrorMessage(err, 'Election creation failed.'));
       toast.dismiss('create-election-chain');
       toast.dismiss('create-election-save');
     } finally {
@@ -351,7 +357,7 @@ const CreateElection = () => {
     }
   };
 
-  // ── Step Indicators ────────────────────────────────────────────────────────
+  // Step Indicators
 
   const StepDot = ({ num, label, active, done }) => (
     <div className="flex items-center gap-2">
@@ -399,7 +405,7 @@ const CreateElection = () => {
         {/* Main Wizard Form Container */}
         <div className="rounded-2xl border p-8 shadow-xl" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)' }}>
 
-          {/* ── STEP 1: Election Details ─────────────────────────────────── */}
+          {/* STEP 1: Election Details */}
           {step === STEPS.ELECTION && (
             <form onSubmit={handleStep1Next} className="space-y-6">
               <h2 className="text-xl font-bold pb-2 border-b" style={{ color: 'var(--text-color)', borderColor: 'var(--border-color)' }}>
@@ -504,7 +510,7 @@ const CreateElection = () => {
             </form>
           )}
 
-          {/* ── STEP 2: Election Administrator Identity ─────────────────────────────── */}
+          {/* STEP 2: Election Administrator Identity */}
           {step === STEPS.IDENTITY && (
             <form onSubmit={handleStep2Next} className="space-y-5">
               <h2 className="text-xl font-bold pb-2 border-b" style={{ color: 'var(--text-color)', borderColor: 'var(--border-color)' }}>
@@ -698,7 +704,7 @@ const CreateElection = () => {
             </form>
           )}
 
-          {/* ── STEP 3: Connect Wallet & Sign ───────────────────────────── */}
+          {/* STEP 3: Connect Wallet & Sign */}
           {step === STEPS.WALLET && (
             <div className="space-y-6 text-center py-4">
               <div className="w-16 h-16 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto">
@@ -740,7 +746,7 @@ const CreateElection = () => {
             </div>
           )}
 
-          {/* ── STEP 4: Verify OTP ──────────────────────────────────────── */}
+          {/* STEP 4: Verify OTP */}
           {step === STEPS.OTP_VERIFY && (
             <form onSubmit={handleVerifyOtp} className="space-y-6 text-center py-2">
               <h2 className="text-xl font-bold" style={{ color: 'var(--text-color)' }}>

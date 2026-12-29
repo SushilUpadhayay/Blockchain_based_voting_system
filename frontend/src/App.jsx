@@ -54,7 +54,7 @@ function AppContent() {
         </div>
 
         <Routes>
-          {/* ── Public Routes ── */}
+          {/* Public Routes */}
           <Route path={ROUTES.HOME} element={<Home />} />
           <Route path={ROUTES.LOGIN} element={<Login />} />
           
@@ -70,7 +70,7 @@ function AppContent() {
           <Route path="/elections/create" element={<CreateElection />} />
           <Route path="/elections/results/:electionId" element={<ElectionResults />} />
 
-          {/* ── Protected Routes (JWT required) ── */}
+          {/* Protected Routes (JWT required) */}
           <Route
             path={ROUTES.DASHBOARD}
             element={

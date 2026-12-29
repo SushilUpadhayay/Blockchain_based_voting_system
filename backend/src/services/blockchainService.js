@@ -11,7 +11,7 @@ let _lastKnownContractAddress = null; // used to detect redeployments
 
 const getContractAddress = () => {
   const path = require('path');
-  require('dotenv').config({ path: path.join(__dirname, '../../.env'), override: true });
+  require('dotenv').config({ path: path.join(__dirname, '../../.env'), override: true, quiet: true });
   return process.env.CONTRACT_ADDRESS;
 };
 
@@ -22,7 +22,9 @@ const getContractAbi = () => {
 
 const getProvider = () => {
   if (!_provider) {
-    _provider = new ethers.JsonRpcProvider(RPC_URL);
+    _provider = new ethers.JsonRpcProvider(RPC_URL, undefined, {
+      cacheTimeout: -1, // a cached nonce makes back-to-back transactions fail
+    });
   }
   return _provider;
 };
@@ -113,12 +115,28 @@ const getReadOnlyContract = async () => {
   }
 };
 
-// ── Service Functions (Multi-Election Aware) ──
+let _txQueue = Promise.resolve();
+
+/**
+ * Send a contract transaction from the server wallet, one at a time.
+ * All server transactions share one account, so parallel sends would reuse a nonce.
+ */
+const sendTransaction = (method, ...args) => {
+  const result = _txQueue.then(async () => {
+    const contract = await getContract();
+    const tx = await contract[method](...args);
+    await tx.wait();
+    return tx;
+  });
+  _txQueue = result.catch(() => {}); // one failure must not block the next transaction
+  return result;
+};
+
+// Service Functions (Multi-Election Aware)
 
 const registerVoterOnChain = async (electionId, walletAddress) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.authorizeVoter(Number(electionId), walletAddress);
+    const tx = await sendTransaction('authorizeVoter', Number(electionId), walletAddress);
     const receipt = await tx.wait();
 
     return {
@@ -131,10 +149,46 @@ const registerVoterOnChain = async (electionId, walletAddress) => {
   }
 };
 
+const revokeVoterOnChain = async (electionId, walletAddress) => {
+  try {
+    const tx = await sendTransaction('revokeVoter', Number(electionId), walletAddress);
+    const receipt = await tx.wait();
+    return { success: true, txHash: receipt.hash };
+  } catch (error) {
+    console.error('[BlockchainService] revokeVoterOnChain error:', error.message);
+    throw new Error('Blockchain voter revocation failed: ' + error.message);
+  }
+};
+
+const VOTE_PERMIT_SECONDS = 10 * 60;
+
+/**
+ * Sign the permit that Voting.sol requires in vote().
+ * Only call this after the voter has passed the voting OTP.
+ */
+const signVotePermit = async (electionId, walletAddress) => {
+  const contract = await getContract();
+  const signer = contract.runner;
+
+  const contractAdmin = await contract.admin();
+  if (contractAdmin.toLowerCase() !== signer.address.toLowerCase()) {
+    throw new Error('PRIVATE_KEY in backend/.env is not the account that deployed the Voting contract.');
+  }
+
+  const { chainId } = await signer.provider.getNetwork();
+  const deadline = Math.floor(Date.now() / 1000) + VOTE_PERMIT_SECONDS;
+  const digest = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['uint256', 'address', 'uint256', 'address', 'uint256'],
+      [chainId, await contract.getAddress(), Number(electionId), walletAddress, deadline]
+    )
+  );
+  return { deadline, signature: await signer.signMessage(ethers.getBytes(digest)) };
+};
+
 const addCandidateOnChain = async (electionId, name) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.addCandidate(Number(electionId), name);
+    const tx = await sendTransaction('addCandidate', Number(electionId), name);
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] addCandidateOnChain error:', error.message);
@@ -144,8 +198,7 @@ const addCandidateOnChain = async (electionId, name) => {
 
 const assignRegistrationVerifierOnChain = async (electionId, verifierAddress) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.assignRegistrationVerifier(Number(electionId), verifierAddress);
+    const tx = await sendTransaction('assignRegistrationVerifier', Number(electionId), verifierAddress);
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] assignRegistrationVerifierOnChain error:', error.message);
@@ -155,8 +208,7 @@ const assignRegistrationVerifierOnChain = async (electionId, verifierAddress) =>
 
 const removeRegistrationVerifierOnChain = async (electionId, verifierAddress) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.removeRegistrationVerifier(Number(electionId), verifierAddress);
+    const tx = await sendTransaction('removeRegistrationVerifier', Number(electionId), verifierAddress);
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] removeRegistrationVerifierOnChain error:', error.message);
@@ -166,8 +218,7 @@ const removeRegistrationVerifierOnChain = async (electionId, verifierAddress) =>
 
 const startElectionOnChain = async (electionId) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.startElection(Number(electionId));
+    const tx = await sendTransaction('startElection', Number(electionId));
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] startElectionOnChain error:', error.message);
@@ -177,8 +228,7 @@ const startElectionOnChain = async (electionId) => {
 
 const endElectionOnChain = async (electionId) => {
   try {
-    const contract = await getContract();
-    const tx = await contract.endElection(Number(electionId));
+    const tx = await sendTransaction('endElection', Number(electionId));
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] endElectionOnChain error:', error.message);
@@ -223,6 +273,35 @@ const getWinnerFromChain = async (electionId) => {
   }
 };
 
+/** Voting window stored in the contract. The contract is the source of truth for these dates. */
+const getVotingPeriodOnChain = async (electionId) => {
+  try {
+    const contract = await getReadOnlyContract();
+    const election = await contract.elections(Number(electionId));
+    return {
+      startDate: new Date(Number(election.votingStart) * 1000),
+      endDate: new Date(Number(election.votingEnd) * 1000),
+    };
+  } catch (error) {
+    console.error('[BlockchainService] getVotingPeriodOnChain error:', error.message);
+    throw new Error('Blockchain voting period retrieval failed: ' + error.message);
+  }
+};
+
+/**
+ * Transaction hash of the latest 'ElectionStarted' or 'ElectionEnded' event.
+ * Used only for logging, so a failure returns null.
+ */
+const getElectionEventTxHash = async (eventName, electionId) => {
+  try {
+    const contract = await getReadOnlyContract();
+    const events = await contract.queryFilter(contract.filters[eventName](Number(electionId)));
+    return events.at(-1)?.transactionHash || null;
+  } catch {
+    return null;
+  }
+};
+
 const getElectionSuperAdminOnChain = async (electionId) => {
   try {
     const contract = await getReadOnlyContract();
@@ -242,6 +321,8 @@ const getElectionSuperAdminOnChain = async (electionId) => {
 
 module.exports = {
   registerVoterOnChain,
+  revokeVoterOnChain,
+  signVotePermit,
   addCandidateOnChain,
   assignRegistrationVerifierOnChain,
   removeRegistrationVerifierOnChain,
@@ -251,4 +332,6 @@ module.exports = {
   getCandidatesFromChain,
   getWinnerFromChain,
   getElectionSuperAdminOnChain,
+  getVotingPeriodOnChain,
+  getElectionEventTxHash,
 };

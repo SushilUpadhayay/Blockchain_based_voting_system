@@ -64,7 +64,7 @@ const Login = () => {
     try {
       // Step 1: Validate email & fetch wallet challenge (NO OTP SENT YET)
       const response = await API.post('/auth/login', { email: email.trim().toLowerCase() });
-      const { requireSignature, walletAddress, signMessage } = response.data;
+      const { requireSignature, signMessage } = response.data;
 
       let signature = null;
       let message = null;
@@ -78,32 +78,8 @@ const Login = () => {
         }
 
         const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-        let currentWallet = accounts[0];
-
-        if (currentWallet.toLowerCase() !== walletAddress.toLowerCase()) {
-          try {
-            toast.loading('Wallet mismatch. Opening account selector...', { id: 'login-wallet' });
-            await window.ethereum.request({
-              method: 'wallet_requestPermissions',
-              params: [{ eth_accounts: {} }],
-            });
-            const accountsAfter = await window.ethereum.request({ method: 'eth_accounts' });
-            currentWallet = accountsAfter[0];
-
-            if (currentWallet.toLowerCase() !== walletAddress.toLowerCase()) {
-              toast.error(
-                `Wallet mismatch. Registered: ${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`,
-                { id: 'login-wallet', duration: 6000 }
-              );
-              setLoading(false);
-              return;
-            }
-          } catch {
-            toast.error('Connected wallet does not match registered account.', { id: 'login-wallet' });
-            setLoading(false);
-            return;
-          }
-        }
+        // The server checks that this is the registered wallet
+        const currentWallet = accounts[0];
 
         toast.loading('Please sign the challenge in MetaMask...', { id: 'login-wallet' });
         signature = await window.ethereum.request({

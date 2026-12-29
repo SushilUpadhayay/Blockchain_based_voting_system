@@ -25,24 +25,26 @@ const {
   validateVerifySuperAdminOtp,
   validateVerifyVoteOtp
 } = require('../middleware/validator');
-const { authLimiter, nonceLimiter } = require('../middleware/rateLimiter');
+const { createAuthLimiter, createVoteOtpLimiter, networkLimiter, nonceLimiter } = require('../middleware/rateLimiter');
+
+router.use(networkLimiter);
 
 router.get('/nonce', nonceLimiter, validateNonceFetch, getWalletNonce);
-router.post('/login', authLimiter, validateLogin, loginUser);
-router.post('/verify-signature', authLimiter, verifyLoginSignature);
-router.post('/admin-login', authLimiter, validateAdminLogin, adminLoginInit);
-router.post('/verify-otp', authLimiter, validateVerifyOtp, verifyOtp);
+router.post('/login', createAuthLimiter(), validateLogin, loginUser);
+router.post('/verify-signature', createAuthLimiter(), verifyLoginSignature);
+router.post('/admin-login', createAuthLimiter(), validateAdminLogin, adminLoginInit);
+router.post('/verify-otp', createAuthLimiter(), validateVerifyOtp, verifyOtp);
 
 // Voting OTP routes (protected)
-router.post('/request-vote-otp', protect, authLimiter, requestVoteOTP);
-router.post('/verify-vote-otp', protect, authLimiter, validateVerifyVoteOtp, verifyVoteOTP);
+router.post('/request-vote-otp', protect, createVoteOtpLimiter(), requestVoteOTP);
+router.post('/verify-vote-otp', protect, createVoteOtpLimiter(), validateVerifyVoteOtp, verifyVoteOTP);
 
 // Verifier self-registration routes (public)
-router.post('/register-verifier-init', authLimiter, validateVerifierRegisterInit, registerVerifierInit);
-router.post('/verify-verifier-otp', authLimiter, validateVerifyVerifierOtp, verifyVerifierOtp);
+router.post('/register-verifier-init', createAuthLimiter(), validateVerifierRegisterInit, registerVerifierInit);
+router.post('/verify-verifier-otp', createAuthLimiter(), validateVerifyVerifierOtp, verifyVerifierOtp);
 
 // Election Administrator registration & wizard routes (public)
-router.post('/register-superadmin-init', authLimiter, validateSuperAdminRegisterInit, registerSuperAdminInit);
-router.post('/verify-superadmin-otp', authLimiter, validateVerifySuperAdminOtp, verifySuperAdminOtp);
+router.post('/register-superadmin-init', createAuthLimiter(), validateSuperAdminRegisterInit, registerSuperAdminInit);
+router.post('/verify-superadmin-otp', createAuthLimiter(), validateVerifySuperAdminOtp, verifySuperAdminOtp);
 
 module.exports = router;

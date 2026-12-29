@@ -1,7 +1,8 @@
 const VoterRoster = require('../models/VoterRoster');
 const User = require('../models/User');
 const Election = require('../models/Election');
-const { registerVoterOnChain } = require('../services/blockchainService');
+const { registerVoterOnChain, revokeVoterOnChain } = require('../services/blockchainService');
+const { logEvent } = require('../utils/logger');
 const { sendStatusNotificationEmail } = require('../services/otpService');
 
 /**
@@ -25,7 +26,7 @@ const checkElectionStarted = async (electionId, res) => {
  * 2. Updates VoterRoster state in MongoDB
  * 3. Links or creates User record with status='registered'
  */
-const processApproval = async (voter, electionId, walletAddress, approverWallet) => {
+const processApproval = async (voter, electionId, walletAddress, approverWallet, approverId) => {
   if (!walletAddress) {
     throw new Error(`Wallet address is required to approve voter ${voter.email}`);
   }
@@ -47,7 +48,7 @@ const processApproval = async (voter, electionId, walletAddress, approverWallet)
 
     if (isAlreadyRegistered) {
       console.warn(
-        `[voterApprovalController] Voter ${voter.email} (${cleanWallet}) is already registered on-chain for election ${electionId}. Treating as idempotent approval.`
+        `[voterApprovalController] Voter ${voter._id} is already registered on-chain for election ${electionId}. Treating as idempotent approval.`
       );
       // txHash remains null — we did not submit a new transaction
     } else {
@@ -99,6 +100,7 @@ const processApproval = async (voter, electionId, walletAddress, approverWallet)
 
   voter.registeredUserId = user._id;
   await voter.save();
+  logEvent('voter.approved', { electionId, voterId: voter._id, by: approverId, txHash });
 
   // Send status email asynchronously
   sendStatusNotificationEmail(user, 'registered').catch((err) => {
@@ -186,14 +188,20 @@ const approveRegistration = async (req, res, next) => {
       throw new Error('This voter registration is already approved.');
     }
 
-    const walletAddress = req.body.walletAddress || voter.walletAddress;
+    if (voter.status === 'blocked') {
+      res.status(400);
+      throw new Error('This voter is permanently blocked and cannot be approved.');
+    }
+
+    // Only the wallet the voter proved they own (by signature, at registration) is accepted
+    const walletAddress = voter.walletAddress;
     if (!walletAddress) {
       res.status(400);
-      throw new Error('Wallet address is required to approve this voter');
+      throw new Error('This voter has not registered a wallet yet. They must submit the registration form first.');
     }
 
     const approverWallet = req.user?.walletAddress || 'registration_verifier';
-    const result = await processApproval(voter, electionId, walletAddress, approverWallet);
+    const result = await processApproval(voter, electionId, walletAddress, approverWallet, req.user?._id);
 
     res.json({
       message: 'Voter approval confirmed on-chain and saved to database',
@@ -224,7 +232,8 @@ const bulkApproveRegistrations = async (req, res, next) => {
     const voters = await VoterRoster.find({
       electionId,
       matchResult: 'full_match',
-      status: { $ne: 'approved' },
+      // Only undecided voters: rejected or blocked voters must never be bulk approved
+      status: { $in: ['pending', null] },
     });
 
     const approverWallet = req.user?.walletAddress || 'registration_verifier';
@@ -241,11 +250,12 @@ const bulkApproveRegistrations = async (req, res, next) => {
       }
 
       try {
-        const result = await processApproval(voter, electionId, walletAddress, approverWallet);
+        const result = await processApproval(voter, electionId, walletAddress, approverWallet, req.user?._id);
         approvedCount += 1;
         results.push({ voterId: voter._id, email: voter.email, success: true, txHash: result.txHash });
       } catch (err) {
         failedCount += 1;
+        console.error(`[voterApprovalController] Bulk approval failed for voter ${voter._id}:`, err.message);
         results.push({ voterId: voter._id, email: voter.email, success: false, error: err.message });
       }
     }
@@ -284,12 +294,18 @@ const rejectRegistration = async (req, res, next) => {
       throw new Error('Voter roster record not found');
     }
 
+    if (voter.status === 'approved') {
+      res.status(400);
+      throw new Error('This voter is already approved. Block the voter to remove their voting access.');
+    }
+
     voter.status = 'rejected';
     voter.rejectionReason = reason;
     await voter.save();
+    logEvent('voter.rejected', { electionId, voterId: voter._id, by: req.user?._id });
 
     const mockUser = { name: voter.fullName, email: voter.email };
-    sendStatusNotificationEmail(mockUser, 'rejected').catch((err) => {
+    sendStatusNotificationEmail(mockUser, 'rejected', reason).catch((err) => {
       console.error('[voterApprovalController] Rejection email error:', err.message);
     });
 
@@ -322,9 +338,21 @@ const blockRegistration = async (req, res, next) => {
       throw new Error('Voter roster record not found');
     }
 
+    // Remove on-chain voting rights FIRST; if this fails, nothing is changed in MongoDB
+    let revokeTxHash = null;
+    if (voter.status === 'approved' && voter.walletAddress) {
+      try {
+        ({ txHash: revokeTxHash } = await revokeVoterOnChain(electionId, voter.walletAddress));
+      } catch (chainErr) {
+        // Not registered on-chain means there is nothing left to revoke
+        if (!chainErr.message.toLowerCase().includes('not registered')) throw chainErr;
+      }
+    }
+
     voter.status = 'blocked';
     voter.rejectionReason = blockReason;
     await voter.save();
+    logEvent('voter.blocked', { electionId, voterId: voter._id, by: req.user?._id, txHash: revokeTxHash });
 
     const user = await User.findOne({ email: voter.email.toLowerCase() });
     if (user) {

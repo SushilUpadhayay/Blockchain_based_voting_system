@@ -20,6 +20,12 @@ function loadEnv(envPath) {
 async function main() {
   loadEnv(path.join(__dirname, '.env'));
 
+  const email = process.argv[2]?.trim().toLowerCase();
+  if (!email) {
+    console.error('Usage: node check-admin-voter.js <email> [electionId]');
+    process.exit(1);
+  }
+
   const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/voting-backend';
   const RPC_URL = 'http://127.0.0.1:8545';
   const contractAddress = process.env.CONTRACT_ADDRESS;
@@ -35,7 +41,6 @@ async function main() {
 
   const User = mongoose.model('User', new mongoose.Schema({}, { strict: false }), 'users');
 
-  const email = 'aakashsharma0254@gmail.com';
   const user = await User.findOne({ email });
 
   if (!user) {
@@ -47,7 +52,7 @@ async function main() {
     console.log(`  Wallet Address : ${user.get('walletAddress')}`);
     
     if (user.get('walletAddress')) {
-      const isRegistered = await contract.registeredVoters(user.get('walletAddress'));
+      const isRegistered = await contract.registeredVoters(Number(process.argv[3] || 1), user.get('walletAddress'));
       console.log(`  On-Chain Status: ${isRegistered ? '✅ Authorized' : '❌ NOT Authorized'}`);
       
       const adminAddress = await contract.admin();

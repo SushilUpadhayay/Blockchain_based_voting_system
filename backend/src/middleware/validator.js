@@ -48,7 +48,7 @@ const validateLogin = [
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please enter a valid email address')
-    .normalizeEmail(),
+    .toLowerCase(),
 
   validate
 ];
@@ -58,7 +58,7 @@ const validateAdminLogin = [
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please enter a valid email address')
-    .normalizeEmail(),
+    .toLowerCase(),
 
   check('password')
     .notEmpty().withMessage('Password is required'),
@@ -293,7 +293,7 @@ const validateVerifyVoteOtp = [
 // Administrative Input Validators
 
 const validateRejectUser = [
-  param('id')
+  param('voterId')
     .isMongoId().withMessage('Invalid identity resource identifier format'),
 
   check('reason')

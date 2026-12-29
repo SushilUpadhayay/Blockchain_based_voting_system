@@ -9,6 +9,7 @@ const Register = () => {
   const [electionInfo, setElectionInfo] = useState(null);
   const [tokenValidating, setTokenValidating] = useState(true);
   const [tokenError, setTokenError] = useState(null);
+  const [notOpenYet, setNotOpenYet] = useState(false);
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -41,6 +42,7 @@ const Register = () => {
         }
       })
       .catch((err) => {
+        setNotOpenYet(Boolean(err.response?.data?.notOpenYet));
         setTokenError(err.response?.data?.message || 'Invalid or expired invitation link.');
       })
       .finally(() => setTokenValidating(false));
@@ -167,7 +169,9 @@ const Register = () => {
           <div className="w-12 h-12 bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4 font-bold">
             <AlertTriangle className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-extrabold mb-2" style={{ color: 'var(--text-color)' }}>Invitation Error</h2>
+          <h2 className="text-xl font-extrabold mb-2" style={{ color: 'var(--text-color)' }}>
+            {notOpenYet ? 'Registration Is Not Open Yet' : 'Invitation Error'}
+          </h2>
           <p className="text-sm opacity-80 leading-relaxed mb-6" style={{ color: 'var(--text-color)' }}>
             {tokenError}
           </p>

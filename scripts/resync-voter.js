@@ -1,7 +1,8 @@
 /**
  * Emergency script: Re-register a voter directly on the current Hardhat node.
  * Run this after a Hardhat node restart wipes blockchain state.
- * Usage: node scripts/resync-voter.js <walletAddress>
+ * The election must exist on the current contract (a node restart wipes elections too).
+ * Usage: node scripts/resync-voter.js <electionId> <walletAddress>
  */
 const { ethers } = require('ethers');
 const fs = require('fs');
@@ -24,9 +25,10 @@ function loadEnv(envPath) {
 loadEnv(path.join(__dirname, '../backend/.env'));
 
 async function main() {
-  const walletAddress = process.argv[2];
-  if (!walletAddress) {
-    console.error('Usage: node scripts/resync-voter.js <walletAddress>');
+  const electionId = Number(process.argv[2]);
+  const walletAddress = process.argv[3];
+  if (!Number.isInteger(electionId) || electionId < 1 || !walletAddress) {
+    console.error('Usage: node scripts/resync-voter.js <electionId> <walletAddress>');
     process.exit(1);
   }
 
@@ -43,7 +45,7 @@ async function main() {
   const provider = new ethers.JsonRpcProvider(RPC_URL);
   const wallet = new ethers.Wallet(privateKey, provider);
 
-  const artifactPath = path.join(__dirname, '../artifacts/contracts/Voting.sol/Voting.json');
+  const artifactPath = path.join(__dirname, '../artifacts/contracts/artifacts/Voting.sol/Voting.json');
   const artifact = JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
   const contract = new ethers.Contract(contractAddress, artifact.abi, wallet);
 
@@ -51,20 +53,25 @@ async function main() {
   console.log(`Admin (deployer) : ${wallet.address}`);
   console.log(`Voter to sync    : ${walletAddress}`);
 
+  const electionCount = Number(await contract.getElectionCount());
+  if (electionId > electionCount) {
+    throw new Error(`Election ${electionId} does not exist on this contract (elections found: ${electionCount}).`);
+  }
+
   // Check current status
-  const isAlreadyRegistered = await contract.registeredVoters(walletAddress);
+  const isAlreadyRegistered = await contract.registeredVoters(electionId, walletAddress);
   if (isAlreadyRegistered) {
     console.log('\n✅ Voter is already registered on-chain. No action needed.');
     return;
   }
 
   console.log('\n⏳ Registering voter on-chain...');
-  const tx = await contract.authorizeVoter(walletAddress);
+  const tx = await contract.authorizeVoter(electionId, walletAddress);
   const receipt = await tx.wait();
   console.log(`✅ Voter registered! TxHash: ${receipt.hash}`);
 
   // Verify
-  const confirmed = await contract.registeredVoters(walletAddress);
+  const confirmed = await contract.registeredVoters(electionId, walletAddress);
   console.log(`\nVerification - isVoterAuthorized: ${confirmed}`);
   console.log('\nThe voter can now log in.');
 }

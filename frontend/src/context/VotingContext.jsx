@@ -7,17 +7,18 @@ import React, {
 } from 'react';
 import { BrowserProvider, Contract } from 'ethers';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
+import { getErrorMessage } from '../utils/errorMessage';
 import toast from 'react-hot-toast';
 import { useAuth } from './AuthContext';
 import OTPModal from '../components/OTPModal';
 import API from '../api/api';
 
-// ── Network config (from .env) ──
+// Network config (from .env)
 const REQUIRED_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
 const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545';
 const CHAIN_NAME = import.meta.env.VITE_CHAIN_NAME ?? 'Hardhat Local';
 
-// ── Context ──
+// Context
 const VotingContext = createContext();
 
 export const useVoting = () => useContext(VotingContext);
@@ -38,7 +39,7 @@ export const VotingProvider = ({ children }) => {
   const [pendingCandidateId, setPendingCandidateId] = useState(null);
   const [winner, setWinner] = useState(null);
 
-  // ── Helpers ──
+  // Helpers
   const checkNetwork = useCallback(async (provider) => {
     const network = await provider.getNetwork();
     const currentChainId = Number(network.chainId);
@@ -86,7 +87,7 @@ export const VotingProvider = ({ children }) => {
     return new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
   }, [checkNetwork]);
 
-  // ── Data loaders ──
+  // Data loaders
   const loadCandidates = useCallback(async (electionId, contractInstance) => {
     if (!electionId) return;
     const eId = Number(electionId);
@@ -163,7 +164,7 @@ export const VotingProvider = ({ children }) => {
     }
   }, [getContract, loadCandidates]);
 
-  // ── Wallet ──
+  // Wallet
   const connectWallet = async () => {
     try {
       if (!window.ethereum) return toast.error('Install MetaMask first.');
@@ -193,7 +194,7 @@ export const VotingProvider = ({ children }) => {
     }
   }, [loadInitialData]);
 
-  // ── Voter action ──
+  // Voter action
   const vote = async (electionId, candidateId) => {
     const toastId = 'vote';
     try {
@@ -222,11 +223,11 @@ export const VotingProvider = ({ children }) => {
       setIsOtpModalOpen(true);
     } catch (err) {
       console.error('[VotingContext] vote initialization error:', err);
-      toast.error(err.reason ?? err.message ?? 'Vote initialization failed.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Vote initialization failed.'), { id: toastId });
     }
   };
 
-  const executeVoteOnChain = async (electionId, candidateId) => {
+  const executeVoteOnChain = async (electionId, candidateId, permit) => {
     const toastId = 'vote';
     try {
       if (!window.ethereum) {
@@ -250,7 +251,7 @@ export const VotingProvider = ({ children }) => {
       if (!contract) return;
 
       toast.loading('Submitting vote to blockchain…', { id: toastId });
-      const tx = await contract.vote(Number(electionId), candidateId);
+      const tx = await contract.vote(Number(electionId), candidateId, permit.deadline, permit.signature);
       await tx.wait();
 
       toast.success('Vote cast successfully!', { id: toastId });
@@ -260,19 +261,19 @@ export const VotingProvider = ({ children }) => {
       await loadCandidates(electionId, contract);
     } catch (err) {
       console.error('[VotingContext] executeVoteOnChain error:', err);
-      toast.error(err.reason ?? err.message ?? 'Vote failed.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Vote failed.'), { id: toastId });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const onOtpVerified = () => {
+  const onOtpVerified = (permit) => {
     if (pendingElectionId !== null && pendingCandidateId !== null) {
-      executeVoteOnChain(pendingElectionId, pendingCandidateId);
+      executeVoteOnChain(pendingElectionId, pendingCandidateId, permit);
     }
   };
 
-  // ── Election Admin actions ──
+  // Election Admin actions
   const createElection = async (electionData) => {
     try {
       setIsLoading(true);
@@ -312,7 +313,7 @@ export const VotingProvider = ({ children }) => {
       await loadCandidates(electionId, contract);
     } catch (err) {
       console.error('[VotingContext] addCandidate error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to add candidate.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to add candidate.'), { id: toastId });
     } finally {
       setIsLoading(false);
     }
@@ -370,7 +371,7 @@ export const VotingProvider = ({ children }) => {
       return res.data;
     } catch (err) {
       console.error('[VotingContext] assignVerifier error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to assign verifier.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to assign verifier.'), { id: toastId });
       throw err;
     } finally {
       setIsLoading(false);
@@ -397,7 +398,7 @@ export const VotingProvider = ({ children }) => {
       return res.data;
     } catch (err) {
       console.error('[VotingContext] removeVerifier error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to remove verifier.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to remove verifier.'), { id: toastId });
       throw err;
     } finally {
       setIsLoading(false);
@@ -417,7 +418,7 @@ export const VotingProvider = ({ children }) => {
       toast.success(res.data.message || 'Voter authorized on-chain and approval saved!', { id: toastId });
     } catch (err) {
       console.error('[VotingContext] approveVoter error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to approve voter.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to approve voter.'), { id: toastId });
       throw err;
     } finally {
       setIsLoading(false);
@@ -467,7 +468,7 @@ export const VotingProvider = ({ children }) => {
       return res.data;
     } catch (err) {
       console.error('[VotingContext] startElection error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to start election.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to start election.'), { id: toastId });
       throw err;
     } finally {
       setIsLoading(false);
@@ -500,14 +501,14 @@ export const VotingProvider = ({ children }) => {
       return res.data;
     } catch (err) {
       console.error('[VotingContext] endElection error:', err);
-      toast.error(err.reason ?? err.response?.data?.message ?? err.message ?? 'Failed to end election.', { id: toastId });
+      toast.error(getErrorMessage(err, 'Failed to end election.'), { id: toastId });
       throw err;
     } finally {
       setIsLoading(false);
     }
   };
 
-  // ── Lifecycle ──
+  // Lifecycle
   useEffect(() => {
     checkIfWalletIsConnected();
 

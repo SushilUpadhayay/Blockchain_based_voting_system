@@ -14,12 +14,6 @@ if (!fs.existsSync(candidateUploadDir)) {
   fs.mkdirSync(candidateUploadDir, { recursive: true });
 }
 
-// Ensure rosters upload directory exists
-const rosterUploadDir = path.join(uploadDir, 'rosters');
-if (!fs.existsSync(rosterUploadDir)) {
-  fs.mkdirSync(rosterUploadDir, { recursive: true });
-}
-
 // For candidate photo upload — stored in uploads/candidates/ subfolder
 const candidatePhotoStorage = multer.diskStorage({
   destination(req, file, cb) {
@@ -42,18 +36,11 @@ const uploadCandidatePhoto = multer({
   },
 }).single('photo');
 
-// For Excel voter roster upload — stored in uploads/rosters/ subfolder
-const rosterStorage = multer.diskStorage({
-  destination(req, file, cb) {
-    cb(null, rosterUploadDir);
-  },
-  filename(req, file, cb) {
-    cb(null, `roster-${Date.now()}${path.extname(file.originalname)}`);
-  },
-});
+// For Excel voter roster upload — kept in memory only. The file holds personal data and
+// every row is saved in MongoDB, so no copy is ever written to disk.
 
 const uploadRosterExcel = multer({
-  storage: rosterStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB limit
   fileFilter(req, file, cb) {
     const allowed = /xlsx|xls/;

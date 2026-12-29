@@ -72,10 +72,11 @@ Traditional voting systems—both paper-based and centralized electronic voting 
 ### Phase 3: CASTING THE BALLOT
 1. **Live Election Verification:** The voter dashboard displays active candidates fetched directly from the smart contract.
 2. **Voting OTP Gate:** The voter clicks **Cast Your Vote** on a candidate. The UI triggers a voting OTP request via `/api/auth/request-vote-otp`. The voter enters the 6-digit email OTP.
-3. **On-Chain Submission:** Once verified, the frontend instantiates the contract via MetaMask's BrowserProvider and executes `vote(candidateId)`.
+3. **On-Chain Submission:** Once verified, the frontend instantiates the contract via MetaMask's BrowserProvider and executes `vote(electionId, candidateId, permitDeadline, permit)`. The permit is a 10-minute server signature issued only after the voting OTP is verified, so the OTP cannot be skipped.
 4. **EVM Contract Guards:** The `Voting.sol` smart contract enforces strict decentralized constraints:
    * Checks if the election is active (`isActive == true`).
    * Checks if the caller is authorized (`registeredVoters[msg.sender] == true`).
+   * Checks that the voting end date has not passed and that the voting permit is valid.
    * Checks if the caller has already voted (`hasVoted[msg.sender] == false`).
    * Validates candidate ID boundaries.
 5. **Immutable Record:** The contract flags `hasVoted[msg.sender] = true`, increments the candidate's `voteCount`, and emits a `VoteCast` event on the ledger.
@@ -102,7 +103,7 @@ VoteChain uses a distributed, hybrid architecture where user credentials and ide
 │  - JWT & Role Middleware Gates           │  │     (Hardhat JSON-RPC Provider) │
 │  - OTP Nodemailer Service                │  │                                 │
 │  - Cryptographic Signature Recovery      │  │  ┌───────────────────────────┐  │
-│  - Mock OCR Document Scanning            │  │  │        Voting.sol         │  │
+│  - Rule-Based Voter Roster Matching      │  │  │        Voting.sol         │  │
 │                                          │  │  │     (Smart Contract)      │  │
 │  ┌────────────────────────────────────┐  │  │  │                           │  │
 │  │    Ethers.js Administrative Signer │──┼──┼─▶│  - addCandidate()         │  │
@@ -127,7 +128,7 @@ The following table compares the architectural requirements laid out in the orig
 | :--- | :--- | :--- | :--- |
 | **Blockchain Compiler** | Solidity | Solidity `^0.8.20` | **Fully Aligned.** Local compilation and deployment configured via Hardhat. |
 | **Identity Scanning** | QR Code organizational scans | Manual form registration | **Deviation.** The QR code module was omitted in favor of standard registration details. |
-| **Document Validation** | OCR Extraction (Tesseract OCR) | Mock OCR service delay | **Partial Mock.** Backend has an `ocrService.js` stub that returns simulated success after a delay. |
+| **Document Validation** | OCR Extraction (Tesseract OCR) | Rule-based roster matching | **Alternative Implemented.** Submitted details are compared with the uploaded voter roster (`matchingEngine.js`). There is no OCR. |
 | **Verification Database** | Firebase / MySQL | MongoDB + Mongoose | **Alternative Implemented.** Used a robust document-store (MongoDB) which is highly performant. |
 | **Two-Factor Access** | SMS / Email OTP | Nodemailer Gmail SMTP OTP | **Aligned.** Email OTP flows are fully operational; SMS was skipped to avoid third-party API costs. |
 | **Wallet Integration** | MetaMask | MetaMask + Ethers.js | **Fully Aligned.** Client wallet integration implemented via Web3 browser provider. |
@@ -147,10 +148,10 @@ The system is highly functional, featuring complete integration between the fron
 * **Ethers Contract Integrations:** Secure administrative interfaces (voter authorization, candidate registration, and election control) and standard voter transaction prompts.
 * **Administrative Console:** Complete voter approval dashboard with in-app PDF/image document previews, candidate addition, and live tallies.
 * **Responsive Visuals:** Glassmorphic UI with floating Light/Dark mode toggles and reactive layout components.
-* **Contract Test Coverage:** Comprehensive test suites in Mocha/Chai covering all state bounds and security modifiers in `Voting.sol`.
+* **Contract Tests:** `test/Voting.test.js` covers roles, voter authorization and revocation, voting dates, and vote permits. Run with `npm test`.
 
 ### 🚧 Partially Implemented & Mocks
-* **OCR Extraction:** `ocrService.js` operates as a simulated delay. A production launch requires integration with a cloud-based OCR engine (e.g., Tesseract.js, AWS Textract, or Google Cloud Vision).
+* **OCR Extraction:** Not implemented. Voter details are typed in and matched against the roster.
 * **Official Voter List Validation:** The registration system does not check against a seed database of pre-authorized, eligible citizens. Currently, anyone can register a pending profile.
 
 ---
@@ -280,10 +281,21 @@ Open your browser and navigate to `http://localhost:5173`.
 
 ---
 
+## 📝 Logs
+
+The backend prints logs to the terminal and saves them in `backend/logs/YYYY-MM-DD.log` (Nepali time, not in git, deleted after 14 days).
+
+* `[HTTP]` lines show each request: path, status and time taken.
+* `[EVENT]` lines show key actions such as logins, approvals, and election start and end.
+* The 8-character ID in brackets is the request ID. Error responses include it as `requestId`, so you can search the log for it.
+* Emails are partly hidden. OTPs, passwords, tokens and individual votes are not logged.
+
+---
+
 ## 🛑 Technical Limitations & Design Gaps
 
 While VoteChain provides strong cryptographic guarantees, a production release would benefit from addressing these constraints:
-1. **Single-Election Limit:** The `Voting.sol` smart contract is designed for a single election. Once closed, the contract is permanently locked. A new contract must be deployed for subsequent elections.
+1. **Trusted Server Key:** The account that deploys `Voting.sol` (the backend `PRIVATE_KEY`) can authorize voters in every election and signs all voting permits. Whoever holds this key must be trusted.
 2. **Voter Anonymity Gaps:** Votes on the blockchain are publicly linked to the sender's Ethereum wallet address. Because the database maps real identities to wallet addresses, a database leak could deanonymize individual ballots.
 3. **Local Node Coupling:** The backend hardcodes the provider connection to `http://127.0.0.1:8545` instead of using environment variables.
 4. **Rigid Tie-Breaking:** In the event of a tie, the contract determines the winner based on the first candidate encountered in the array iteration.
@@ -315,12 +327,12 @@ To prepare VoteChain for production-scale deployment, we plan the following upgr
 ```
 blockchain-voting-system/
 ├── contracts/                  # Solidity smart contracts
-│   └── Voting.sol              # Core EVM election contract
+│   └── artifacts/Voting.sol    # Core EVM election contract
 ├── scripts/                    # Hardhat deployment & initialization scripts
 │   ├── deploy.js               # Contract compiler and address exporter
 │   └── initialize.js           # Verification test connection script
 ├── test/                       # Hardhat Mocha/Chai contract tests
-│   └── Voting.test.js          # Core unit test suite (23 tests)
+│   └── Voting.test.js          # Contract unit tests
 ├── backend/                    # Node.js Express REST API
 │   ├── src/
 │   │   ├── controllers/        # Route controllers (Auth, Admin, User)

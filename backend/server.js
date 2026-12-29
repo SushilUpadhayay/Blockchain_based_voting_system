@@ -1,4 +1,5 @@
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
+require('./src/utils/logger').captureConsole(); // before anything else logs
 const app = require('./src/app');
 const connectDB = require('./src/config/db');
 

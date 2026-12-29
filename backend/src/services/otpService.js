@@ -1,5 +1,6 @@
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
+const { formatNepaliTime } = require('../utils/nepaliTime');
 
 // Configure Nodemailer transporter
 const transporter = nodemailer.createTransport({
@@ -46,7 +47,9 @@ const sendOTP = async (user, otp, purpose = 'login') => {
     };
 
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[OTP SERVICE] Email (${purpose}) successfully sent to: ${user.email} (Message-ID: ${info.messageId})`);
+    // A voting OTP is sent just before a public vote, so the recipient is not logged
+    const recipient = purpose.startsWith('voting') ? '[hidden]' : user.email;
+    console.log(`[OTP SERVICE] Email (${purpose}) successfully sent to: ${recipient} (Message-ID: ${info.messageId})`);
     return true;
   } catch (error) {
     console.error('[OTP SERVICE] Error sending email:', error);
@@ -125,16 +128,21 @@ If you still wish to participate, please complete the registration process again
 
 /**
  * Send registration invitation email to roster voter.
- * @param {Object} params - { email, fullName, electionTitle, inviteToken, registrationDeadline }
+ * @param {Object} params - { email, fullName, electionTitle, inviteToken, registrationStart, registrationDeadline }
  */
-const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, inviteToken, registrationDeadline }) => {
+const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, inviteToken, registrationStart, registrationDeadline }) => {
   try {
     const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
     const inviteUrl = `${frontendOrigin}/register/${inviteToken}`;
     const recipientName = fullName || 'Voter';
+    const opensHtml = registrationStart && new Date() < new Date(registrationStart)
+      ? `<p style="background-color:#eff6ff;border-left:4px solid #3b82f6;padding:10px 14px;border-radius:4px;font-size:13px;color:#1e3a8a;margin:16px 0;">
+           <strong>Registration Opens:</strong> ${formatNepaliTime(registrationStart)}. The link below works only after this time.
+         </p>`
+      : '';
     const deadlineHtml = registrationDeadline
       ? `<p style="background-color:#fff7ed;border-left:4px solid #f97316;padding:10px 14px;border-radius:4px;font-size:13px;color:#7c2d12;margin:16px 0;">
-           ⏰ <strong>Registration Deadline:</strong> ${new Date(registrationDeadline).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+           ⏰ <strong>Registration Deadline:</strong> ${formatNepaliTime(registrationDeadline)}
          </p>`
       : '';
 
@@ -147,6 +155,7 @@ const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, invit
           <h2 style="color: #4F46E5; text-align: center;">Official Election Invitation</h2>
           <p>Hello <strong>${recipientName}</strong>,</p>
           <p>You have been invited to participate as an eligible voter in <strong>${electionTitle}</strong>.</p>
+          ${opensHtml}
           ${deadlineHtml}
           <p><strong>How to register:</strong></p>
           <ol style="font-size: 14px; line-height: 1.8; color: #374151;">
@@ -168,7 +177,8 @@ const sendRosterInvitationEmail = async ({ email, fullName, electionTitle, invit
     };
 
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[ROSTER INVITE] Invitation email sent to: ${email} (Message-ID: ${info.messageId})`);
+    // The mail server accepted it. It can still land in Spam, or bounce to the sender's inbox.
+    console.log(`[ROSTER INVITE] Invitation email sent to: ${email} (Message-ID: ${info.messageId}, server reply: ${info.response})`);
     return true;
   } catch (error) {
     console.error('[ROSTER INVITE] Error sending invitation email:', error);
@@ -243,7 +253,11 @@ const sendElectionCreatedEmail = async ({ email, name, electionTitle, electionId
               <tr><td style="padding: 4px 0; font-weight: bold;">Election Title:</td><td>${electionTitle}</td></tr>
               <tr><td style="padding: 4px 0; font-weight: bold;">Election ID:</td><td>#${electionId}</td></tr>
               <tr><td style="padding: 4px 0; font-weight: bold;">Role:</td><td>Election Administrator</td></tr>
-              ${txHash ? `<tr><td style="padding: 4px 0; font-weight: bold;">Tx Hash:</td><td style="font-family: monospace; font-size: 11px; word-break: break-all;">${txHash}</td></tr>` : ''}
+              ${txHash ? `<tr><td colspan="2" style="padding: 12px 0 4px;">
+                <strong>Blockchain receipt (Tx Hash):</strong><br/>
+                <span style="font-family: monospace; font-size: 11px; word-break: break-all;">${txHash}</span><br/>
+                <span style="font-size: 12px;">This is proof that your election was recorded on the blockchain. You don't need to do anything with it.</span>
+              </td></tr>` : ''}
             </table>
           </div>
           <p><strong>Next Steps:</strong></p>

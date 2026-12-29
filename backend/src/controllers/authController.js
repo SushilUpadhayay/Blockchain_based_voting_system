@@ -7,9 +7,10 @@ const Election = require('../models/Election');
 const VoterRoster = require('../models/VoterRoster');
 const bcrypt = require('bcryptjs');
 const generateToken = require('../utils/generateToken');
+const { logEvent } = require('../utils/logger');
 const { generateOTP, sendOTP, hashOTP, sendElectionCreatedEmail, sendVerifierRoleConfirmationEmail } = require('../services/otpService');
 const { generateNonce, verifySignature } = require('../services/walletService');
-const { assignRegistrationVerifierOnChain, getElectionSuperAdminOnChain } = require('../services/blockchainService');
+const { assignRegistrationVerifierOnChain, getElectionSuperAdminOnChain, getVotingPeriodOnChain, signVotePermit } = require('../services/blockchainService');
 const { checkAndRecordOtpRequest } = require('../services/otpLimitService');
 const { assertUserCanUseRole, getUserRoleKinds, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const { serializeSessionUserWithVerifierContacts } = require('../utils/userResponse');
@@ -85,15 +86,15 @@ const loginUser = async (req, res, next) => {
 
     // Generate a wallet signature challenge but do NOT send OTP yet.
     // OTP is only sent after wallet signature is verified in POST /auth/verify-signature.
-    const walletAddress = user.walletAddress;
-    const nonceObj = await generateNonce(walletAddress);
+    // The wallet address is deliberately not returned: this route is public, and the
+    // address would let anyone match a voter's email to their on-chain vote.
+    const nonceObj = await generateNonce(user.walletAddress);
     const signMessage = nonceObj.message;
 
     res.json({
       message: 'Please sign the challenge with your registered wallet to continue.',
       email: user.email,
       requireSignature: true,
-      walletAddress,
       signMessage,
     });
   } catch (error) {
@@ -285,6 +286,7 @@ const verifyOtp = async (req, res, next) => {
 
     // Clear verification session immediately upon success
     await Otp.deleteOne({ _id: otpRecord._id });
+    logEvent('auth.login', { userId: user._id, roles: roleKinds.join(',') });
 
     res.json({
       ...(await serializeSessionUserWithVerifierContacts(user)),
@@ -320,6 +322,12 @@ const requestVoteOTP = async (req, res, next) => {
     if (!reg || reg.status !== 'registered') {
       res.status(403);
       throw new Error('Only registered and approved voters for this election can request a voting OTP');
+    }
+
+    const election = await Election.findOne({ electionId: Number(electionId) });
+    if (election?.votingPeriod?.endDate && new Date() >= election.votingPeriod.endDate) {
+      res.status(400);
+      throw new Error('The voting period for this election is over');
     }
 
     const purposeKey = `voting_${electionId}`;
@@ -440,11 +448,15 @@ const verifyVoteOTP = async (req, res, next) => {
       throw new Error(`Invalid OTP. ${5 - otpRecord.attempts} attempts remaining.`);
     }
 
+    // The contract rejects votes without this permit, so the OTP cannot be skipped
+    const permit = await signVotePermit(electionId, user.walletAddress);
+
     await Otp.deleteOne({ _id: otpRecord._id });
 
     res.json({
       success: true,
       message: 'OTP verified. You can now cast your vote.',
+      permit,
     });
   } catch (error) {
     next(error);
@@ -768,7 +780,7 @@ const verifyVerifierOtp = async (req, res, next) => {
     }
 
     // 1. Assign on-chain FIRST — if this fails, no DB changes are made (blockchain-first principle)
-    await assignRegistrationVerifierOnChain(electionId, walletAddress);
+    const assignment = await assignRegistrationVerifierOnChain(electionId, walletAddress);
 
     // 2. Create or update User record only after on-chain assignment succeeds
     let user = existingUser;
@@ -804,6 +816,7 @@ const verifyVerifierOtp = async (req, res, next) => {
 
     // 5. Mark invitation as accepted
     await VerifierInvite.updateOne({ token: recordInviteToken }, { status: 'accepted' });
+    logEvent('verifier.registered', { electionId, userId: user._id, txHash: assignment?.hash });
 
     // 6. Clean up OTP record
     await Otp.deleteOne({ _id: record._id });
@@ -1087,6 +1100,8 @@ const verifySuperAdminOtp = async (req, res, next) => {
       throw new Error('On-chain superAdmin does not match the verified Election Administrator wallet.');
     }
 
+    const votingPeriod = await getVotingPeriodOnChain(electionId);
+
     const existingElection = await Election.findOne({ electionId });
     if (existingElection) {
       res.status(409);
@@ -1127,10 +1142,12 @@ const verifySuperAdminOtp = async (req, res, next) => {
       txHash: cleanTxHash,
       verifiers: [],
       registrationPeriod: cleanElectionDetails.registrationPeriod,
-      votingPeriod: cleanElectionDetails.votingPeriod,
+      votingPeriod,
       status: 'draft',
       inviteToken,
     });
+
+    logEvent('election.created', { electionId, by: user._id, txHash: cleanTxHash });
 
     // 4. Clean up OTP session
     await Otp.deleteOne({ _id: record._id });

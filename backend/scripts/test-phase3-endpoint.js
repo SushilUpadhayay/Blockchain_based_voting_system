@@ -115,9 +115,7 @@ async function runPhase3Tests() {
 
     console.log('Created test election & roster records.');
 
-    // ----------------------------------------------------
     // Scenario 1: Nonexistent token
-    // ----------------------------------------------------
     console.log('\n--- Scenario 1: Nonexistent Token ---');
     const fakeToken = generateInvitationToken();
     const res1Get = await httpRequest('GET', `/api/register-v2/${fakeToken}`);
@@ -138,9 +136,7 @@ async function runPhase3Tests() {
       throw new Error('Scenario 1 POST failed');
     }
 
-    // ----------------------------------------------------
     // Scenario 2: Feature flag disabled (newRegistrationFlowEnabled: false)
-    // ----------------------------------------------------
     console.log('\n--- Scenario 2: Feature Flag Disabled ---');
     const res2Get = await httpRequest('GET', `/api/register-v2/${validToken}`);
     console.log('GET valid token (flag=false) res:', res2Get);
@@ -160,16 +156,12 @@ async function runPhase3Tests() {
       throw new Error('Scenario 2 POST failed');
     }
 
-    // ----------------------------------------------------
     // Enable feature flag on Election
-    // ----------------------------------------------------
     console.log('\n--- Toggling newRegistrationFlowEnabled = true ---');
     testElection.newRegistrationFlowEnabled = true;
     await testElection.save();
 
-    // ----------------------------------------------------
     // Scenario 3: Expired token
-    // ----------------------------------------------------
     console.log('\n--- Scenario 3: Expired Token ---');
     const res3Get = await httpRequest('GET', `/api/register-v2/${expiredToken}`);
     console.log('GET expired token res:', res3Get);
@@ -177,9 +169,7 @@ async function runPhase3Tests() {
       throw new Error('Scenario 3 GET failed');
     }
 
-    // ----------------------------------------------------
     // Scenario 4: Consumed token
-    // ----------------------------------------------------
     console.log('\n--- Scenario 4: Consumed Token ---');
     const res4Get = await httpRequest('GET', `/api/register-v2/${consumedToken}`);
     console.log('GET consumed token res:', res4Get);
@@ -187,9 +177,7 @@ async function runPhase3Tests() {
       throw new Error('Scenario 4 GET failed');
     }
 
-    // ----------------------------------------------------
     // Scenario 5: Valid token & Flag enabled (Success Path)
-    // ----------------------------------------------------
     console.log('\n--- Scenario 5: Valid Token & Flag Enabled (Success Path) ---');
     const res5Get = await httpRequest('GET', `/api/register-v2/${validToken}`);
     console.log('GET valid token res:', res5Get);

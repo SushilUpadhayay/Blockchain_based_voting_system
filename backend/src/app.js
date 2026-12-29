@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-const jwt = require('jsonwebtoken');
+const { requestLogger } = require('./middleware/requestLogger');
 const { errorHandler } = require('./middleware/errorHandler');
 
 // import routes
@@ -11,6 +11,9 @@ const electionRoutes = require('./routes/electionRoutes');
 const voterRegistrationRoutes = require('./routes/voterRegistrationRoutes');
 
 const app = express();
+
+// First, so that every request is logged, including rejected ones
+app.use(requestLogger);
 
 // CORS
 // Restrict to the Vite dev server origin in development.
@@ -49,27 +52,9 @@ app.use(express.urlencoded({ extended: true }));
 //   via <img src>, so these must be public. Only non-sensitive image files
 //   are stored here (JPG/PNG, 5 MB limit enforced by multer).
 //
-// /uploads/rosters/* — PRIVATE (JWT required).
-//   Raw Excel voter roster files contain personal voter data and must never
-//   be publicly accessible. They are only processed server-side by admins.
+// Voter roster files are never stored: they are read in memory and saved to MongoDB.
 //   In production, consider moving rosters to a private S3 bucket instead.
 app.use('/uploads/candidates', express.static('uploads/candidates'));
-
-app.use('/uploads/rosters', (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ message: 'Not authorized: no token provided.' });
-    }
-    const token = authHeader.split(' ')[1];
-    const secret = process.env.JWT_SECRET;
-    if (!secret) return res.status(500).json({ message: 'Server configuration error.' });
-    jwt.verify(token, secret);
-    next();
-  } catch {
-    return res.status(401).json({ message: 'Not authorized: invalid or expired token.' });
-  }
-}, express.static('uploads/rosters'));
 
 // Routes
 app.use('/api/auth', authRoutes);
