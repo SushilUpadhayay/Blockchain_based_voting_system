@@ -19,11 +19,16 @@ function loadEnv(envPath) {
 }
 
 async function main() {
+  const email = process.argv[2]?.trim().toLowerCase();
+  if (!email) {
+    console.error('Usage: node test-login-api.js <email>');
+    process.exit(1);
+  }
+
   loadEnv(path.join(__dirname, '.env'));
   const PORT = process.env.PORT || 5000;
 
   const url = `http://localhost:${PORT}/api/auth/login`;
-  const email = 'supadhayay712@gmail.com';
 
   console.log('='.repeat(70));
   console.log('                 VOTER LOGIN API TEST');
