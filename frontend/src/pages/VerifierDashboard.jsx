@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ShieldCheck, Trophy, Award } from 'lucide-react';
 import API from '../api/api';
+import OpenResultsPanel from '../components/OpenResultsPanel';
+import { KEY_ROLES } from '../utils/voteCrypto';
 import V2RegistrationsTab from '../components/V2RegistrationsTab';
 
 const VerifierDashboard = () => {
@@ -46,7 +48,15 @@ const VerifierDashboard = () => {
         </div>
 
         {/* Election Ended Banner */}
-        {isEnded && (
+        {isEnded && election.opening && !election.opening.resultsOpen && (
+          <OpenResultsPanel
+            electionId={electionId}
+            opening={election.opening}
+            role={KEY_ROLES.VERIFIER}
+            onOpened={fetchElectionDetails}
+          />
+        )}
+        {isEnded && election.opening?.resultsOpen && (
           <div className="mb-8 p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-amber-500 text-white rounded-xl shadow-sm">

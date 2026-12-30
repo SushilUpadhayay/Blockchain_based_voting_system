@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useVoting } from '../context/VotingContext';
 import API from '../api/api';
+import OpenResultsPanel from '../components/OpenResultsPanel';
+import { KEY_ROLES } from '../utils/voteCrypto';
 
 const AdminDashboard = () => {
   const { electionId: routeElectionId } = useParams();
@@ -124,6 +126,7 @@ const AdminDashboard = () => {
   const chainHasEnded = Boolean(chainStatus.started) && chainStatus.active === false;
   const isEnded = chainHasEnded || electionInfo?.status === 'ended' || electionInfo?.status === 'closed';
   const isVotingActive = !chainHasEnded && (Boolean(chainStatus.active) || electionInfo?.status === 'voting_active');
+  const opening = electionInfo?.opening;
   const actionDisabled = blockchainLoading || loading || !electionInfo;
 
   return (
@@ -165,7 +168,15 @@ const AdminDashboard = () => {
         )}
 
         {/* Election Ended Banner */}
-        {isEnded && (
+        {isEnded && opening && !opening.resultsOpen && (
+          <OpenResultsPanel
+            electionId={electionId}
+            opening={opening}
+            role={KEY_ROLES.ADMIN}
+            onOpened={refreshElectionState}
+          />
+        )}
+        {isEnded && opening?.resultsOpen && (
           <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-amber-500 text-white rounded-xl shadow-sm">

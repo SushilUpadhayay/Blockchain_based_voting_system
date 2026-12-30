@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -13,8 +13,11 @@ import {
   AlertTriangle,
   Key,
 } from 'lucide-react';
+import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
+import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 import { getErrorMessage } from '../utils/errorMessage';
+import { KEY_ROLES, isSameKey, requestElectionKey } from '../utils/voteCrypto';
 import { useAuth } from '../context/AuthContext';
 
 const STEPS = {
@@ -24,6 +27,17 @@ const STEPS = {
   WALLET: 'wallet',
   OTP: 'otp',
   DONE: 'done',
+};
+
+// The key reaches the contract through the server, so check that it arrived unchanged
+const wasKeyReplaced = async (electionId, account, publicKey) => {
+  try {
+    const contract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, new BrowserProvider(window.ethereum));
+    return !isSameKey(await contract.verifierKeys(electionId, account), publicKey);
+  } catch (err) {
+    console.warn('Could not check the vote key on the blockchain:', err.message);
+    return false;
+  }
 };
 
 const VerifierRegister = () => {
@@ -46,6 +60,7 @@ const VerifierRegister = () => {
   // Step 4 OTP
   const [otp, setOtp] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const registeredKey = useRef(null); // { address, publicKey }
 
   // Step 1: Validate token
   useEffect(() => {
@@ -106,6 +121,15 @@ const VerifierRegister = () => {
         params: [message, address],
       });
 
+      toast.loading('One more signature: sign to protect the votes...', { id: 'wallet' });
+      const { publicKey } = await requestElectionKey(
+        window.ethereum,
+        address,
+        inviteInfo.electionCode,
+        KEY_ROLES.VERIFIER
+      );
+      registeredKey.current = { address, publicKey };
+
       toast.success('Wallet connected and signed!', { id: 'wallet' });
       setStep(STEPS.OTP);
 
@@ -119,6 +143,7 @@ const VerifierRegister = () => {
         walletAddress: address,
         signature: sig,
         message,
+        voteKey: publicKey,
       });
       toast.success('OTP sent to your email!');
     } catch (err) {
@@ -143,6 +168,14 @@ const VerifierRegister = () => {
       login(sessionToken, userData);
       setStep(STEPS.DONE);
       toast.success('Verifier registration complete!');
+
+      const { address, publicKey } = registeredKey.current;
+      if (await wasKeyReplaced(res.data.electionId, address, publicKey)) {
+        toast.error('Warning: your vote key was changed on the way. Tell the Election Administrator before voting starts.', {
+          duration: Infinity,
+        });
+        return;
+      }
       setTimeout(() => navigate(`/elections/${res.data.electionId}/verifier`), 2000);
     } catch (err) {
       toast.error(err.response?.data?.message || 'OTP verification failed.');

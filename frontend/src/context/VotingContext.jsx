@@ -8,6 +8,7 @@ import React, {
 import { BrowserProvider, Contract } from 'ethers';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 import { getErrorMessage } from '../utils/errorMessage';
+import { KEY_ROLES, recoverElectionKey, sealVote } from '../utils/voteCrypto';
 import toast from 'react-hot-toast';
 import { useAuth } from './AuthContext';
 import OTPModal from '../components/OTPModal';
@@ -38,6 +39,7 @@ export const VotingProvider = ({ children }) => {
   const [pendingElectionId, setPendingElectionId] = useState(null);
   const [pendingCandidateId, setPendingCandidateId] = useState(null);
   const [winner, setWinner] = useState(null);
+  const [resultsOpen, setResultsOpen] = useState(false);
 
   // Helpers
   const checkNetwork = useCallback(async (provider) => {
@@ -145,8 +147,11 @@ export const VotingProvider = ({ children }) => {
 
       await loadCandidates(eId, contract);
 
-      // If election has ended, fetch the winner
-      if (started && !active) {
+      const opening = await contract.getOpeningStatus(eId);
+      setResultsOpen(opening.resultsOpen);
+
+      // Once the votes are opened, fetch the winner
+      if (opening.resultsOpen) {
         try {
           const winnerName = await contract.getWinner(eId);
           setWinner(winnerName);
@@ -250,8 +255,25 @@ export const VotingProvider = ({ children }) => {
       const contract = await getContract();
       if (!contract) return;
 
-      toast.loading('Submitting vote to blockchain…', { id: toastId });
-      const tx = await contract.vote(Number(electionId), candidateId, permit.deadline, permit.signature);
+      // Encrypted here, in the browser: the choice itself never leaves this page
+      const { adminKey, verifierKey } = await contract.getVoteKeys(Number(electionId));
+      const sealed = sealVote({
+        electionId: Number(electionId),
+        candidateId,
+        voter: currentWallet,
+        adminKey,
+        verifierKey,
+      });
+
+      toast.loading('Submitting encrypted vote to blockchain…', { id: toastId });
+      const tx = await contract.vote(
+        Number(electionId),
+        sealed.ephemeralX,
+        sealed.ephemeralParity,
+        sealed.sealedChoice,
+        permit.deadline,
+        permit.signature
+      );
       await tx.wait();
 
       toast.success('Vote cast successfully!', { id: toastId });
@@ -475,6 +497,50 @@ export const VotingProvider = ({ children }) => {
     }
   };
 
+  /** Signs again to recreate this person's vote key, then releases it. Works only after the election ended. */
+  const openResults = async (electionId, role) => {
+    const toastId = 'openResults';
+    try {
+      setIsLoading(true);
+      const eId = Number(electionId);
+      const contract = await getContract();
+      if (!contract) throw new Error('Voting contract is unavailable.');
+
+      // Checked on the blockchain itself: the key must never leave this browser during voting
+      const [active, started] = await contract.getElectionStatus(eId);
+      if (!started || active) throw new Error('The election has not ended yet.');
+
+      const [keys, opening] = await Promise.all([contract.getVoteKeys(eId), contract.getOpeningStatus(eId)]);
+      const isAdminRole = role === KEY_ROLES.ADMIN;
+      const alreadyReleased = isAdminRole ? opening.adminReleased : opening.verifierReleased;
+
+      let secret;
+      if (!alreadyReleased) {
+        toast.loading('Sign in MetaMask to open the results…', { id: toastId });
+        secret = await recoverElectionKey(
+          window.ethereum,
+          await contract.runner.getAddress(),
+          keys.electionCode,
+          role,
+          isAdminRole ? keys.adminKey : keys.verifierKey
+        );
+      }
+
+      toast.loading('Opening the results…', { id: toastId });
+      const res = await API.post(`/elections/${eId}/open-results`, { secret });
+      setResultsOpen(res.data.opening.resultsOpen);
+      toast.success(res.data.message, { id: toastId, duration: 6000 });
+      return res.data;
+    } catch (err) {
+      // Not logged in full: a failed request contains the key
+      console.error('[VotingContext] openResults error:', err.message);
+      toast.error(getErrorMessage(err, 'Failed to open the results.'), { id: toastId, duration: 6000 });
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const endElection = async (electionId) => {
     const toastId = 'endElection';
     try {
@@ -491,6 +557,9 @@ export const VotingProvider = ({ children }) => {
 
       toast.success('Election concluded on-chain.', { id: toastId });
       setElectionStatus({ active: false, started: true });
+
+      // The administrator's part of opening the results. If it fails, the dashboard offers it again.
+      await openResults(electionId, KEY_ROLES.ADMIN).catch(() => {});
 
       const accounts = await window.ethereum.request({ method: 'eth_accounts' });
       const account = accounts[0] || currentAccount;
@@ -566,6 +635,8 @@ export const VotingProvider = ({ children }) => {
         pendingCandidateId,
         pendingElectionId,
         winner,
+        resultsOpen,
+        openResults,
         vote,
         loadCandidates,
         loadInitialData,

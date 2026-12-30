@@ -16,6 +16,7 @@ import API from '../api/api';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 import { getErrorMessage } from '../utils/errorMessage';
+import { KEY_ROLES, newElectionCode, requestElectionKey } from '../utils/voteCrypto';
 
 const STEPS = {
   ELECTION: 1,
@@ -275,12 +276,19 @@ const CreateElection = () => {
     const contract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
     const title = electionDetails.title.trim();
 
+    // Only the public half of the key goes to the contract
+    toast.loading('Sign in MetaMask to protect the votes...', { id: 'create-election-chain' });
+    const electionCode = newElectionCode();
+    const { publicKey } = await requestElectionKey(window.ethereum, signerAddress, electionCode, KEY_ROLES.ADMIN);
+
     toast.loading('Confirm election creation in MetaMask...', { id: 'create-election-chain' });
     const toUnixSeconds = (value) => Math.floor(new Date(value).getTime() / 1000);
     const tx = await contract.createElection(
       title,
       toUnixSeconds(electionDetails.votingStartDate),
-      toUnixSeconds(electionDetails.votingEndDate)
+      toUnixSeconds(electionDetails.votingEndDate),
+      electionCode,
+      publicKey
     );
 
     toast.loading('Creating election on blockchain...', { id: 'create-election-chain' });
