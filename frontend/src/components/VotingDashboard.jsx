@@ -160,6 +160,7 @@ const VotingDashboard = () => {
     REQUIRED_CHAIN_ID,
     RPC_URL,
     winner,
+    resultsOpen,
     vote,
   } = useVoting();
   const { user } = useAuth();
@@ -238,7 +239,8 @@ const VotingDashboard = () => {
               </p>
             )}
             <p className="opacity-60 text-sm" style={{ color: 'var(--text-color)' }}>
-              Your vote is anonymous, transparent, and immutable.
+              Your vote is encrypted and can't be changed. Nobody can see your choice until the results are opened.
+              After that, it can be linked to your wallet address, so it is not anonymous.
             </p>
           </div>
 
@@ -292,6 +294,15 @@ const VotingDashboard = () => {
             </button>
           </div>
 
+        ) : electionEnded && !resultsOpen ? (
+          <div
+            className="text-center p-12 rounded-2xl border transition-colors"
+            style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)', color: 'var(--text-color)' }}
+          >
+            <h2 className="text-xl font-bold mb-2">Voting has ended</h2>
+            <p className="opacity-70">The results will be shown after the administrator and the verifier open them.</p>
+          </div>
+
         ) : electionEnded ? (
           /* ELECTION RESULTS VIEW */
           <div className="space-y-6">
@@ -304,6 +315,17 @@ const VotingDashboard = () => {
               </div>
               <Trophy className="w-16 h-16 opacity-40 hidden sm:block" />
             </div>
+
+            {winner === '' && (
+              <div
+                className="rounded-2xl border p-6 mb-8 text-center font-bold"
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)', color: 'var(--text-color)' }}
+              >
+                {totalVotes === 0
+                  ? 'No valid votes were cast, so there is no winner.'
+                  : 'There is no winner because of a tie. The organization will decide what happens next.'}
+              </div>
+            )}
 
             {/* Winner Banner */}
             {winner && (
@@ -324,9 +346,11 @@ const VotingDashboard = () => {
                 Candidate Rankings
               </div>
               <div className="p-6 space-y-4">
-                {sortedCandidates.map((c, index) => {
+                {sortedCandidates.map((c) => {
+                  // Candidates with the same number of votes share the same rank
+                  const index = sortedCandidates.findIndex((other) => Number(other.voteCount) === Number(c.voteCount));
                   const pct = totalVotes > 0 ? (Number(c.voteCount) / totalVotes) * 100 : 0;
-                  const isTop = index === 0 && Number(c.voteCount) > 0;
+                  const isTop = Boolean(winner) && index === 0;
                   const barColors = ['bg-yellow-400', 'bg-slate-400', 'bg-orange-400', 'bg-blue-400', 'bg-purple-400'];
                   const rankColors = ['text-yellow-500', 'text-gray-400', 'text-orange-400'];
                   return (

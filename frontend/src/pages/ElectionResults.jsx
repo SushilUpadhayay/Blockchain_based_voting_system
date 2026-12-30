@@ -13,6 +13,7 @@ const ElectionResults = () => {
 
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     fetchResults();
@@ -23,9 +24,15 @@ const ElectionResults = () => {
       setLoading(true);
       const res = await API.get(`/elections/${electionId}/results`);
       setResults(res.data);
+      setMessage('');
     } catch (err) {
       console.error('Failed to fetch election results:', err);
-      toast.error('Failed to load official election results.');
+      setResults(null);
+      if (err.response?.status === 400) {
+        setMessage(err.response.data.message); // the results are not open yet
+      } else {
+        toast.error('Failed to load official election results.');
+      }
     } finally {
       setLoading(false);
     }
@@ -77,7 +84,7 @@ const ElectionResults = () => {
           </div>
         ) : !results ? (
           <div className="p-12 text-center opacity-60">
-            <p>No results available for this election.</p>
+            <p>{message || 'No results available for this election.'}</p>
           </div>
         ) : (
           <div className="space-y-8">
@@ -90,6 +97,7 @@ const ElectionResults = () => {
                 <h1 className="text-3xl font-extrabold mb-2">Official Results — Election #{electionId}</h1>
                 <p className="text-indigo-100 text-sm">
                   Total Valid Votes Cast: <strong className="text-white text-base">{totalVotes}</strong>
+                  {results.invalidVotes > 0 && ` (${results.invalidVotes} invalid)`}
                 </p>
               </div>
 
@@ -109,6 +117,17 @@ const ElectionResults = () => {
                     Declared winner on-chain based on highest verified vote count.
                   </p>
                 </div>
+              </div>
+            )}
+
+            {results.winner === '' && (
+              <div
+                className="rounded-2xl border p-6 text-center font-bold"
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)', color: 'var(--text-color)' }}
+              >
+                {totalVotes === 0
+                  ? 'No valid votes were cast, so there is no winner.'
+                  : 'There is no winner because of a tie. The organization will decide what happens next.'}
               </div>
             )}
 
@@ -133,8 +152,10 @@ const ElectionResults = () => {
               </div>
 
               <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
-                {sortedCandidates.map((candidate, idx) => {
+                {sortedCandidates.map((candidate) => {
                   const votes = Number(candidate.voteCount);
+                  // Candidates with the same number of votes share the same rank
+                  const idx = sortedCandidates.findIndex((c) => Number(c.voteCount) === votes);
                   const percentage = totalVotes > 0 ? ((votes / totalVotes) * 100).toFixed(1) : 0;
                   const isWinner = results.winner === candidate.name;
 
