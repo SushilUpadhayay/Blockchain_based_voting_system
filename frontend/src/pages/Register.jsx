@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import API from '../api/api';
+import DateTimePicker from '../components/DateTimePicker';
 import { ShieldCheck, CheckCircle2, AlertTriangle, Key, Wallet, RefreshCw, FileText } from 'lucide-react';
 
 const Register = () => {
@@ -278,14 +279,9 @@ const Register = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold mb-1" style={{ color: 'var(--text-color)' }}>Date of Birth *</label>
-              <input
-                type="date"
-                name="dateOfBirth"
-                required
-                value={formData.dateOfBirth}
-                onChange={handleChange}
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl outline-none border transition-all"
-                style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+              <DateTimePicker
+                dateOnly label="Date of Birth" value={formData.dateOfBirth}
+                onChange={(value) => setFormData((prev) => ({ ...prev, dateOfBirth: value }))}
               />
             </div>
             <div>
@@ -369,6 +365,9 @@ const Register = () => {
                 {formData.walletAddress ? 'Change Wallet' : 'Connect Wallet'}
               </button>
             </div>
+            <p className="text-[11px] mt-1.5 opacity-70" style={{ color: 'var(--text-color)' }}>
+              Tip: use a new MetaMask account only for voting. After the results are opened, anyone can see which wallet address voted for whom.
+            </p>
           </div>
 
           <button

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BrowserProvider, Contract } from 'ethers';
 import API from '../api/api';
+import DateTimePicker from '../components/DateTimePicker';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from '../utils/constants';
 import { getErrorMessage } from '../utils/errorMessage';
@@ -465,44 +466,36 @@ const CreateElection = () => {
                   <label className="block text-xs font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                     Registration Start Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="datetime-local" required min={nowMin} value={electionDetails.registrationStartDate}
-                    onChange={(e) => setElectionDetails({ ...electionDetails, registrationStartDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  <DateTimePicker
+                    label="Registration Start Date" min={nowMin} value={electionDetails.registrationStartDate}
+                    onChange={(value) => setElectionDetails({ ...electionDetails, registrationStartDate: value })}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                     Registration End Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="datetime-local" required min={regEndMin} value={electionDetails.registrationEndDate}
-                    onChange={(e) => setElectionDetails({ ...electionDetails, registrationEndDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  <DateTimePicker
+                    label="Registration End Date" min={regEndMin} value={electionDetails.registrationEndDate}
+                    onChange={(value) => setElectionDetails({ ...electionDetails, registrationEndDate: value })}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                     Election Start Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="datetime-local" required min={votingStartMin} value={electionDetails.votingStartDate}
-                    onChange={(e) => setElectionDetails({ ...electionDetails, votingStartDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  <DateTimePicker
+                    label="Election Start Date" min={votingStartMin} value={electionDetails.votingStartDate}
+                    onChange={(value) => setElectionDetails({ ...electionDetails, votingStartDate: value })}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1.5" style={{ color: 'var(--text-color)' }}>
                     Election End Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="datetime-local" required min={votingEndMin} value={electionDetails.votingEndDate}
-                    onChange={(e) => setElectionDetails({ ...electionDetails, votingEndDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
-                    style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)', borderColor: 'var(--border-color)' }}
+                  <DateTimePicker
+                    label="Election End Date" min={votingEndMin} value={electionDetails.votingEndDate}
+                    onChange={(value) => setElectionDetails({ ...electionDetails, votingEndDate: value })}
                   />
                 </div>
               </div>
