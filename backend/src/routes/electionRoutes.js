@@ -14,6 +14,7 @@ const {
   removeVerifier,
   startElection,
   endElection,
+  openResults,
   getElectionResults,
   syncElectionFromChain,
 } = require('../controllers/electionController');
@@ -38,6 +39,7 @@ router.delete('/:electionId/verifiers/:verifierAddress', protect, isSuperAdmin, 
 
 router.post('/:electionId/start', protect, isSuperAdmin, startElection);
 router.post('/:electionId/end', protect, isSuperAdmin, endElection);
+router.post('/:electionId/open-results', protect, isRegistrationVerifier, openResults);
 router.get('/:electionId/results', getElectionResults);
 
 // On-demand blockchain sync (Election Administrator or Verifier may trigger)

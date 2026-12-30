@@ -541,7 +541,7 @@ const adminLoginInit = async (req, res, next) => {
 // @access  Public
 const registerVerifierInit = async (req, res, next) => {
   try {
-    const { inviteToken, inviteCode, name, phone, password, walletAddress, signature, message } = req.body;
+    const { inviteToken, inviteCode, name, phone, password, walletAddress, signature, message, voteKey } = req.body;
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
     const cleanInviteCode = String(inviteCode || '').trim().toUpperCase();
@@ -664,6 +664,7 @@ const registerVerifierInit = async (req, res, next) => {
         phone: cleanPhone,
         hashedPassword,   // stored as bcrypt hash, never plaintext
         walletAddress: cleanWallet,
+        voteKey: { x: voteKey.x, y: voteKey.y }, // public half only
       },
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
@@ -750,10 +751,11 @@ const verifyVerifierOtp = async (req, res, next) => {
       phone,
       hashedPassword,
       walletAddress,
+      voteKey,
     } = record.userData;
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
-    if (!cleanName || !cleanPhone || !hashedPassword || !walletAddress) {
+    if (!cleanName || !cleanPhone || !hashedPassword || !walletAddress || !voteKey) {
       res.status(400);
       throw new Error('Verifier registration session is missing required account details. Please restart registration.');
     }
@@ -780,7 +782,7 @@ const verifyVerifierOtp = async (req, res, next) => {
     }
 
     // 1. Assign on-chain FIRST — if this fails, no DB changes are made (blockchain-first principle)
-    const assignment = await assignRegistrationVerifierOnChain(electionId, walletAddress);
+    const assignment = await assignRegistrationVerifierOnChain(electionId, walletAddress, voteKey);
 
     // 2. Create or update User record only after on-chain assignment succeeds
     let user = existingUser;

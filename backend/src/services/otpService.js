@@ -340,6 +340,44 @@ const sendVerifierRoleConfirmationEmail = async ({ email, name, electionTitle, e
   }
 };
 
+/**
+ * Ask the verifier to open the results after the election has ended.
+ * @param {Object} params - { email, name, electionTitle, electionId }
+ */
+const sendOpenResultsEmail = async ({ email, name, electionTitle, electionId }) => {
+  try {
+    const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
+
+    const info = await transporter.sendMail({
+      from: process.env.EMAIL_USER,
+      to: email,
+      subject: `Please open the results: ${electionTitle}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
+          <h2 style="color: #7c3aed; text-align: center;">Voting Has Ended</h2>
+          <p>Hello <strong>${name}</strong>,</p>
+          <p>Voting for <strong>${electionTitle}</strong> has ended. The votes are still locked, and your signature is needed to open them.</p>
+          <ol style="font-size: 14px; line-height: 1.8; color: #374151;">
+            <li>Log in to VoteChain as a verifier</li>
+            <li>Select the same MetaMask account that you registered with</li>
+            <li>Click <strong>Open Results</strong> and sign</li>
+          </ol>
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${frontendOrigin}/elections/${electionId}/verifier" style="background-color: #7c3aed; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Go to Verifier Dashboard</a>
+          </div>
+          <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+          <p style="font-size: 12px; color: #888; text-align: center;">This is an automated message from VoteChain. Please do not reply.</p>
+        </div>
+      `,
+    });
+    console.log(`[OPEN RESULTS EMAIL] Sent to: ${email} for election #${electionId} (Message-ID: ${info.messageId})`);
+    return true;
+  } catch (error) {
+    console.error('[OPEN RESULTS EMAIL] Error sending email:', error);
+    return false;
+  }
+};
+
 module.exports = {
   generateOTP,
   sendOTP,
@@ -349,4 +387,5 @@ module.exports = {
   sendVerifierInvitationEmail,
   sendElectionCreatedEmail,
   sendVerifierRoleConfirmationEmail,
+  sendOpenResultsEmail,
 };

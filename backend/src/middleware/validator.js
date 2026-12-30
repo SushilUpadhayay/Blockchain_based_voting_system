@@ -32,6 +32,14 @@ const isEthSignature = (value) => {
   return true;
 };
 
+const isVoteKey = (value) => {
+  const coordinate = /^0x[a-fA-F0-9]{64}$/;
+  if (!coordinate.test(value?.x) || !coordinate.test(value?.y)) {
+    throw new Error('The vote key is missing. Please reload the page and sign again.');
+  }
+  return true;
+};
+
 // Authentication Input Validators
 
 const validateNonceFetch = [
@@ -126,6 +134,8 @@ const validateVerifierRegisterInit = [
   check('message')
     .trim()
     .notEmpty().withMessage('Original signing verification challenge message is required'),
+
+  check('voteKey').custom(isVoteKey),
 
   validate
 ];

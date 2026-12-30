@@ -5,13 +5,17 @@ const VoterRoster = require('../models/VoterRoster');
 const Candidate = require('../models/Candidate');
 const User = require('../models/User');
 const VerifierInvite = require('../models/VerifierInvite');
-const { sendRosterInvitationEmail, sendVerifierInvitationEmail, sendElectionCreatedEmail } = require('../services/otpService');
+const { sendRosterInvitationEmail, sendVerifierInvitationEmail, sendElectionCreatedEmail, sendOpenResultsEmail } = require('../services/otpService');
 const { generateInvitationToken } = require('../services/invitationTokenService');
 const { logEvent } = require('../utils/logger');
 const { assertUserCanUseRole, describeRoles, getRoleConflict, getUserRoleKinds, normalizeEmail, normalizeWallet } = require('../utils/rolePolicy');
 const {
   getCandidatesFromChain,
   getElectionStatusOnChain,
+  getVoteKeysOnChain,
+  getOpeningStatusOnChain,
+  releaseVoteKeyOnChain,
+  openVotesOnChain,
   getWinnerFromChain,
   getElectionSuperAdminOnChain,
   getVotingPeriodOnChain,
@@ -19,7 +23,10 @@ const {
 } = require('../services/blockchainService');
 
 const getCandidatesWithMetadata = async (electionId) => {
-  const chainCandidates = await getCandidatesFromChain(electionId);
+  const [chainCandidates, { resultsOpen }] = await Promise.all([
+    getCandidatesFromChain(electionId),
+    getOpeningStatusOnChain(electionId),
+  ]);
   const chainIds = chainCandidates.map((c) => c.id);
 
   await Candidate.syncWithChain(electionId, chainIds);
@@ -32,6 +39,7 @@ const getCandidatesWithMetadata = async (electionId) => {
 
   return chainCandidates.map((candidate) => ({
     ...candidate,
+    voteCount: resultsOpen ? candidate.voteCount : null, // unknown until the votes are opened
     party: metaMap[candidate.id]?.party || '',
     photoPath: metaMap[candidate.id]?.photoPath || null,
   }));
@@ -203,6 +211,7 @@ const getVerifierInviteByToken = async (req, res, next) => {
       name: invite.name,
       email: invite.email,
       token: invite.token,
+      electionCode: (await getVoteKeysOnChain(invite.electionId)).electionCode,
     });
   } catch (error) {
     next(error);
@@ -258,6 +267,7 @@ const getElectionById = async (req, res, next) => {
     }
 
     let onChainStatus = null;
+    let opening = null;
     try {
       onChainStatus = await getElectionStatusOnChain(electionId);
       if (onChainStatus.started && onChainStatus.active && election.status !== 'voting_active') {
@@ -267,6 +277,13 @@ const getElectionById = async (req, res, next) => {
         election.status = 'ended';
         await election.save();
       }
+      if (onChainStatus.started && !onChainStatus.active) {
+        const [status, { keyHolder }] = await Promise.all([
+          getOpeningStatusOnChain(electionId),
+          getVoteKeysOnChain(electionId),
+        ]);
+        opening = { ...status, keyHolder };
+      }
     } catch (err) {
       console.warn(`[getElectionById] Failed to query chain status for election ${electionId}:`, err.message);
     }
@@ -274,6 +291,7 @@ const getElectionById = async (req, res, next) => {
     res.json({
       ...election.toObject(),
       onChainStatus,
+      opening,
     });
   } catch (error) {
     next(error);
@@ -839,10 +857,78 @@ const endElection = async (req, res, next) => {
       txHash: await getElectionEventTxHash('ElectionEnded', electionId),
     });
 
+    // The verifier's key is needed to open the results (non-blocking)
+    getVoteKeysOnChain(electionId)
+      .then(({ keyHolder }) => User.findOne({ walletAddress: keyHolder }))
+      .then((verifier) => verifier && sendOpenResultsEmail({
+        email: verifier.email,
+        name: verifier.name,
+        electionTitle: election.title,
+        electionId,
+      }))
+      .catch((err) => console.error('[endElection] open results email failed:', err.message));
+
     res.json({
       message: 'Election ended successfully',
       status: election.status,
       onChainStatus,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Release the caller's secret vote key after the election has ended.
+//          The votes are counted as soon as both keys are released.
+// @route   POST /api/elections/:electionId/open-results
+// @access  Private/Verifier/Election Administrator
+const openResults = async (req, res, next) => {
+  try {
+    const electionId = Number(req.params.electionId);
+    const { secret } = req.body;
+
+    // Checked first, so that a key never reaches a transaction while people are still voting
+    const { active, started } = await getElectionStatusOnChain(electionId);
+    if (!started || active) {
+      res.status(400);
+      throw new Error('The election has not ended yet.');
+    }
+
+    // Without a key, this only continues a count that was interrupted
+    if (secret !== undefined) {
+      if (typeof secret !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(secret)) {
+        res.status(400);
+        throw new Error('Invalid key format.');
+      }
+      try {
+        const txHash = await releaseVoteKeyOnChain(electionId, secret);
+        logEvent('election.key_released', { electionId, by: req.user._id, txHash });
+      } catch (releaseErr) {
+        if (releaseErr.message !== 'Key already released') {
+          res.status(400);
+          throw releaseErr;
+        }
+      }
+    }
+
+    let opening = await getOpeningStatusOnChain(electionId);
+    if (opening.adminReleased && opening.verifierReleased && !opening.resultsOpen) {
+      await openVotesOnChain(electionId);
+      opening = await getOpeningStatusOnChain(electionId);
+      logEvent('election.results_opened', {
+        electionId,
+        votes: opening.totalVotes,
+        invalid: opening.invalidVotes,
+        txHash: await getElectionEventTxHash('ResultsOpened', electionId),
+      });
+    }
+
+    const waitingFor = opening.adminReleased ? 'the verifier' : 'the administrator';
+    res.json({
+      message: opening.resultsOpen
+        ? 'The votes are counted. The results are open.'
+        : `Done. The results will open when ${waitingFor} has signed too.`,
+      opening,
     });
   } catch (error) {
     next(error);
@@ -855,24 +941,31 @@ const endElection = async (req, res, next) => {
 const getElectionResults = async (req, res, next) => {
   try {
     const electionId = Number(req.params.electionId);
+
+    // 400, not 403: the frontend treats 403 as a lost session and leaves the page
+    const [{ active, started }, opening] = await Promise.all([
+      getElectionStatusOnChain(electionId),
+      getOpeningStatusOnChain(electionId),
+    ]);
+    if (!opening.resultsOpen) {
+      res.status(400);
+      throw new Error(
+        started && !active
+          ? 'Voting has ended. The results will be shown after the administrator and the verifier open them.'
+          : 'Results will be shown after the election ends.'
+      );
+    }
+
     const candidates = await getCandidatesWithMetadata(electionId);
 
-    let winner = null;
+    let winner = null; // empty text means no votes or a tie
     try {
       winner = await getWinnerFromChain(electionId);
     } catch (wErr) {
       console.warn(`[getElectionResults] getWinner failed for election ${electionId}:`, wErr.message);
     }
 
-    // Fallback: If on-chain winner is empty or null, determine top candidate from vote counts if votes > 0
-    if (!winner && Array.isArray(candidates) && candidates.length > 0) {
-      const sorted = [...candidates].sort((a, b) => Number(b.voteCount) - Number(a.voteCount));
-      if (sorted[0] && Number(sorted[0].voteCount) > 0) {
-        winner = sorted[0].name;
-      }
-    }
-
-    res.json({ electionId, winner, candidates });
+    res.json({ electionId, winner, candidates, invalidVotes: opening.invalidVotes });
   } catch (error) {
     next(error);
   }
@@ -892,6 +985,7 @@ module.exports = {
   removeVerifier,
   startElection,
   endElection,
+  openResults,
   getElectionResults,
   syncElectionFromChain,
 };

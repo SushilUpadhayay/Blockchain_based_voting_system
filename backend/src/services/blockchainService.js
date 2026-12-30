@@ -196,9 +196,10 @@ const addCandidateOnChain = async (electionId, name) => {
   }
 };
 
-const assignRegistrationVerifierOnChain = async (electionId, verifierAddress) => {
+/** @param voteKey { x, y } public half of the verifier's vote key */
+const assignRegistrationVerifierOnChain = async (electionId, verifierAddress, voteKey) => {
   try {
-    const tx = await sendTransaction('assignRegistrationVerifier', Number(electionId), verifierAddress);
+    const tx = await sendTransaction('assignRegistrationVerifier', Number(electionId), verifierAddress, voteKey);
     return await tx.wait();
   } catch (error) {
     console.error('[BlockchainService] assignRegistrationVerifierOnChain error:', error.message);
@@ -233,6 +234,64 @@ const endElectionOnChain = async (electionId) => {
   } catch (error) {
     console.error('[BlockchainService] endElectionOnChain error:', error.message);
     throw new Error('Blockchain endElection failed: ' + error.message);
+  }
+};
+
+/** Public keys and code needed to create a vote key or to encrypt a vote. */
+const getVoteKeysOnChain = async (electionId) => {
+  try {
+    const contract = await getReadOnlyContract();
+    const { electionCode, keyHolder } = await contract.getVoteKeys(Number(electionId));
+    return { electionCode, keyHolder: keyHolder.toLowerCase() };
+  } catch (error) {
+    console.error('[BlockchainService] getVoteKeysOnChain error:', error.message);
+    throw new Error('Blockchain vote key retrieval failed: ' + error.message);
+  }
+};
+
+const getOpeningStatusOnChain = async (electionId) => {
+  try {
+    const contract = await getReadOnlyContract();
+    const status = await contract.getOpeningStatus(Number(electionId));
+    return {
+      adminReleased: status.adminReleased,
+      verifierReleased: status.verifierReleased,
+      totalVotes: Number(status.totalVotes),
+      invalidVotes: Number(status.invalidVotes),
+      resultsOpen: status.resultsOpen,
+    };
+  } catch (error) {
+    console.error('[BlockchainService] getOpeningStatusOnChain error:', error.message);
+    throw new Error('Blockchain opening status retrieval failed: ' + error.message);
+  }
+};
+
+/**
+ * Publish a secret vote key. The contract accepts only the right key, and only after the end.
+ * Only the reason of a failure is passed on: the full error text would contain the key.
+ */
+const releaseVoteKeyOnChain = async (electionId, secret) => {
+  try {
+    const tx = await sendTransaction('releaseKey', Number(electionId), secret);
+    return tx.hash;
+  } catch (error) {
+    throw new Error(error.reason || 'The key could not be released on the blockchain. Please try again.');
+  }
+};
+
+const VOTES_PER_TRANSACTION = 100;
+
+/** Let the contract decrypt and count all votes, in steps that fit into a block. */
+const openVotesOnChain = async (electionId) => {
+  for (;;) {
+    if ((await getOpeningStatusOnChain(electionId)).resultsOpen) return;
+    try {
+      await sendTransaction('openVotes', Number(electionId), VOTES_PER_TRANSACTION);
+    } catch (error) {
+      // Another request may have finished the count in the meantime
+      if ((await getOpeningStatusOnChain(electionId)).resultsOpen) return;
+      throw new Error('Counting the votes failed: ' + (error.reason || error.message));
+    }
   }
 };
 
@@ -289,7 +348,7 @@ const getVotingPeriodOnChain = async (electionId) => {
 };
 
 /**
- * Transaction hash of the latest 'ElectionStarted' or 'ElectionEnded' event.
+ * Transaction hash of the latest 'ElectionStarted', 'ElectionEnded' or 'ResultsOpened' event.
  * Used only for logging, so a failure returns null.
  */
 const getElectionEventTxHash = async (eventName, electionId) => {
@@ -329,6 +388,10 @@ module.exports = {
   startElectionOnChain,
   endElectionOnChain,
   getElectionStatusOnChain,
+  getVoteKeysOnChain,
+  getOpeningStatusOnChain,
+  releaseVoteKeyOnChain,
+  openVotesOnChain,
   getCandidatesFromChain,
   getWinnerFromChain,
   getElectionSuperAdminOnChain,
