@@ -12,6 +12,13 @@ npm run dev
 cd frontend
 npm run dev 
 
+Clear the MetaMask activity tab data for every account you use, one by one.
+
+Vote encryption:
+A verifier must finish registration before the election can start.
+After End Election, the administrator signs once more, and the verifier clicks Open Results and signs.
+Both must use the same MetaMask account as before, otherwise the votes cannot be opened.
+
 Important: restarting the blockchain node deletes all elections, voters and votes on the chain.
 MongoDB still has the old elections, and new elections start again from ID 1, so saving a new election fails if MongoDB already has that ID.
 Use a new or empty database in MONGO_URI (backend/.env), then create the election again from the website.

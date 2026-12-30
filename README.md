@@ -28,7 +28,8 @@ Traditional voting systems—both paper-based and centralized electronic voting 
 * **On-Chain Immutability:** Once a vote is cast, it is recorded in a Solidity smart contract deployed on the blockchain. Not even the system administrator can modify, delete, or re-route a cast vote.
 * **Cryptographic Identity Binding:** Every eligible voter is bound to a single, verified Ethereum wallet address. Attempts to swap wallets or impersonate identities are blocked through automated cryptographic signature verification.
 * **Dual-Layer Authentication:** All sensitive actions (registration, session login, and ballot casting) are guarded by multi-factor checks: Nodemailer email-delivered One-Time Passwords (OTPs) and MetaMask digital signature challenges.
-* **End-to-End Auditability:** Anyone can audit the overall results and election state transitions directly from the public blockchain ledger, while keeping individual ballots cryptographically pseudonymous.
+* **Encrypted Votes:** Votes are encrypted in the voter's browser. Nobody can read them or see the counts until the election has ended and both the administrator and a verifier have signed. See [VOTE_COUNT_SECURITY.md](docs/VOTE_COUNT_SECURITY.md).
+* **End-to-End Auditability:** Anyone can audit the overall results and election state transitions directly from the public blockchain ledger, while voters appear only as wallet addresses.
 
 ---
 
@@ -72,14 +73,21 @@ Traditional voting systems—both paper-based and centralized electronic voting 
 ### Phase 3: CASTING THE BALLOT
 1. **Live Election Verification:** The voter dashboard displays active candidates fetched directly from the smart contract.
 2. **Voting OTP Gate:** The voter clicks **Cast Your Vote** on a candidate. The UI triggers a voting OTP request via `/api/auth/request-vote-otp`. The voter enters the 6-digit email OTP.
-3. **On-Chain Submission:** Once verified, the frontend instantiates the contract via MetaMask's BrowserProvider and executes `vote(electionId, candidateId, permitDeadline, permit)`. The permit is a 10-minute server signature issued only after the voting OTP is verified, so the OTP cannot be skipped.
+3. **On-Chain Submission:** Once verified, the browser encrypts the choice with the public keys of the administrator and the verifier. It then sends `vote(electionId, ephemeralX, ephemeralParity, sealedChoice, permitDeadline, permit)` through MetaMask. The server never receives the choice. The permit is a 10-minute server signature issued only after the voting OTP is verified, so the OTP cannot be skipped.
 4. **EVM Contract Guards:** The `Voting.sol` smart contract enforces strict decentralized constraints:
    * Checks if the election is active (`isActive == true`).
    * Checks if the caller is authorized (`registeredVoters[msg.sender] == true`).
    * Checks that the voting end date has not passed and that the voting permit is valid.
    * Checks if the caller has already voted (`hasVoted[msg.sender] == false`).
-   * Validates candidate ID boundaries.
-5. **Immutable Record:** The contract flags `hasVoted[msg.sender] = true`, increments the candidate's `voteCount`, and emits a `VoteCast` event on the ledger.
+   * Checks that the encrypted vote has a valid format.
+5. **Immutable Record:** The contract flags `hasVoted[msg.sender] = true`, stores the encrypted vote, and emits a `VoteCast` event without the choice. Candidate counts stay at 0.
+
+### Phase 4: Opening the Results
+1. **Election End:** The administrator clicks **End Election**, confirms in MetaMask, and signs once more. This signature recreates the administrator's key and releases it to the contract.
+2. **Verifier Signature:** The verifier receives an email, clicks **Open Results** on the verifier dashboard, and signs. This releases the second key.
+3. **Counting:** `Voting.sol` decrypts and counts the votes itself. The results are then public. Votes for a candidate that does not exist are counted as invalid.
+
+An election cannot start until a verifier has registered, because the verifier's key is needed to encrypt the votes.
 
 ---
 
@@ -111,6 +119,8 @@ VoteChain uses a distributed, hybrid architecture where user credentials and ide
 │  └────────────────────────────────────┘  │  │  │  - startElection()        │  │
 │                                          │  │  │  - endElection()          │  │
 │  ┌────────────────────────────────────┐  │  │  │  - vote()                 │  │
+│                                          │  │  │  - releaseKey()           │  │
+│                                          │  │  │  - openVotes()            │  │
 │  │    MongoDB Storage (Mongoose)      │  │  │  └───────────────────────────┘  │
 │  │    - User Profiles (Encrypted JWT) │  │  └─────────────────────────────────┘
 │  │    - Active TTL Nonce Challenges   │  │
@@ -133,7 +143,7 @@ The following table compares the architectural requirements laid out in the orig
 | **Two-Factor Access** | SMS / Email OTP | Nodemailer Gmail SMTP OTP | **Aligned.** Email OTP flows are fully operational; SMS was skipped to avoid third-party API costs. |
 | **Wallet Integration** | MetaMask | MetaMask + Ethers.js | **Fully Aligned.** Client wallet integration implemented via Web3 browser provider. |
 | **Wallet Verification** | Wallet Ownership verified via Digital Signature | Cryptographic Nonce Challenge with ethers.js | **Fully Secure (Newly Added).** Implemented randomized server-side nonces signed by MetaMask to prove private-key ownership. |
-| **Ballot Privacy** | Complete Anonymity | Wallet address bound to MongoDB Profile | **Tradeoff.** Voter identity is linked to public wallet addresses in the database to prevent double-voting. |
+| **Ballot Privacy** | Complete Anonymity | Votes encrypted until the results are opened | **Partly aligned.** During voting, choices and counts are hidden from everyone. After opening, each vote can be linked to a wallet address, and the database links wallet addresses to voters. |
 
 ---
 
@@ -146,9 +156,9 @@ The system is highly functional, featuring complete integration between the fron
 * **Voter Signature Controls:** Cryptographic wallet signature verification implemented at registration initiation and user login.
 * **OTP Challenge System:** Dual email-based Nodemailer OTP challenges protect both voter sessions and ballot casts.
 * **Ethers Contract Integrations:** Secure administrative interfaces (voter authorization, candidate registration, and election control) and standard voter transaction prompts.
-* **Administrative Console:** Complete voter approval dashboard with in-app PDF/image document previews, candidate addition, and live tallies.
+* **Administrative Console:** Complete voter approval dashboard with in-app PDF/image document previews, candidate addition, and vote results after the election ends.
 * **Responsive Visuals:** Glassmorphic UI with floating Light/Dark mode toggles and reactive layout components.
-* **Contract Tests:** `test/Voting.test.js` covers roles, voter authorization and revocation, voting dates, and vote permits. Run with `npm test`.
+* **Contract Tests:** `test/Voting.test.js` covers roles, voter authorization and revocation, voting dates, vote permits, vote encryption, and opening the results. Run with `npm test` (install the frontend dependencies first, because the tests use the frontend encryption code).
 
 ### 🚧 Partially Implemented & Mocks
 * **OCR Extraction:** Not implemented. Voter details are typed in and matched against the roster.
@@ -173,6 +183,13 @@ All cryptographic challenges are stored in MongoDB under a dedicated `Nonce` col
 Business rules are enforced at the smart contract level using Solidity modifiers (`onlyAdmin`, `beforeElection`, `electionActive`):
 * The `hasVoted` mapping prevents double-voting at the EVM level. Even if the frontend UI is bypassed or the backend database is compromised, the Ethereum network will reject any double-voting transaction.
 * Candidates cannot be injected or modified once the election begins, neutralizing insider candidate rigging.
+
+### 5. Vote Encryption
+* The administrator and one verifier each hold a secret key. The key is created from a MetaMask signature, so it is not stored anywhere. Signing the same message again gives the same key.
+* Every vote is locked with both keys. One key alone opens nothing.
+* The contract accepts the keys only after the election has ended, and only the right keys.
+* The verifier's key cannot be replaced after registration, and it must differ from the administrator's key.
+* The limits are listed in [VOTE_COUNT_SECURITY.md](docs/VOTE_COUNT_SECURITY.md).
 
 ---
 
@@ -296,9 +313,12 @@ The backend prints logs to the terminal and saves them in `backend/logs/YYYY-MM-
 
 While VoteChain provides strong cryptographic guarantees, a production release would benefit from addressing these constraints:
 1. **Trusted Server Key:** The account that deploys `Voting.sol` (the backend `PRIVATE_KEY`) can authorize voters in every election and signs all voting permits. Whoever holds this key must be trusted.
-2. **Voter Anonymity Gaps:** Votes on the blockchain are publicly linked to the sender's Ethereum wallet address. Because the database maps real identities to wallet addresses, a database leak could deanonymize individual ballots.
+2. **Voter Anonymity Gaps:** Choices are hidden during voting. After the results are opened, anyone can see which wallet address voted for whom. The database links real identities to wallet addresses, so a database leak would then reveal how each person voted.
 3. **Local Node Coupling:** The backend hardcodes the provider connection to `http://127.0.0.1:8545` instead of using environment variables.
-4. **Rigid Tie-Breaking:** In the event of a tie, the contract determines the winner based on the first candidate encountered in the array iteration.
+4. **Ties Are Not Resolved:** In a tie, the system shows all scores and names no winner. The organization decides what happens next, for example a new election with the tied candidates.
+
+5. **Both Key Holders Are Needed:** If the administrator or the verifier loses their MetaMask account before the results are opened, the votes can never be counted. If both work together, they can read the votes early.
+6. **Encryption Not Audited:** The vote encryption was written for this project and has not been checked by an outside expert.
 
 ---
 
@@ -333,6 +353,13 @@ blockchain-voting-system/
 │   └── initialize.js           # Verification test connection script
 ├── test/                       # Hardhat Mocha/Chai contract tests
 │   └── Voting.test.js          # Contract unit tests
+├── docs/                       # Project documents
+│   ├── VOTE_COUNT_SECURITY.md  # How votes and counts are protected, and the limits
+│   ├── steps after every fresh startup.txt
+│   ├── schema_reference.md     # Database schemas
+│   ├── new_implementation.md   # Implementation report, August 2026
+│   ├── old_implementation.md   # Earlier status report, July 2026
+│   └── Block chain based voting system.pdf  # Original proposal
 ├── backend/                    # Node.js Express REST API
 │   ├── src/
 │   │   ├── controllers/        # Route controllers (Auth, Admin, User)
@@ -348,7 +375,7 @@ blockchain-voting-system/
     │   ├── components/         # Reusable glassmorphic UI controls
     │   ├── context/            # Shared Context states (Auth, Voting)
     │   ├── pages/              # Visual view routers (Home, Register, Login, Dashboards)
-    │   └── utils/              # Hardhat exported ABIs and address files
+    │   └── utils/              # Vote encryption, Hardhat exported ABIs and address files
 ```
 
 ---
@@ -362,4 +389,4 @@ We welcome independent audits and security contributions:
 
 ---
 
-*Document revised: May 2026*
+*Document revised: December 2026*

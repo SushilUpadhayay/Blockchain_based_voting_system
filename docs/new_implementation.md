@@ -1,5 +1,7 @@
 # System Status & Master Implementation Document
 
+> Written in August 2026. Voting and results work differently now: votes are encrypted. See [VOTE_COUNT_SECURITY.md](VOTE_COUNT_SECURITY.md).
+
 **Project Title:** Blockchain-Based Voting System with Tokenized Multi-Tier Verification  
 **Repository:** `Blockchain_based_voting_system`  
 **Generated Date:** August 8, 2026  
