@@ -356,6 +356,7 @@ blockchain-voting-system/
 ├── docs/                       # Project documents
 │   ├── VOTE_COUNT_SECURITY.md  # How votes and counts are protected, and the limits
 │   ├── steps after every fresh startup.txt
+│   ├── sample-voter-roster.xlsx  # Example voter list with invented people
 │   ├── schema_reference.md     # Database schemas
 │   ├── new_implementation.md   # Implementation report, August 2026
 │   ├── old_implementation.md   # Earlier status report, July 2026
