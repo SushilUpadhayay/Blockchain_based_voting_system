@@ -1,16 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import API from '../api/api';
+import { getAssetUrl } from '../utils/assetUrl';
 
-/**
- * OTPModal — used for the voting OTP verification flow.
- *
- * Props:
- *   isOpen    — whether the modal is visible
- *   onClose   — callback to close the modal
- *   onVerified — callback called on successful OTP verification
- *   purpose   — 'voting' (default) — determines which endpoint is used
- */
 /**
  * OTPModal — used for the voting OTP verification flow.
  *
@@ -19,9 +11,10 @@ import API from '../api/api';
  *   onClose    — callback to close the modal
  *   onVerified — called with the signed voting permit after successful OTP verification
  *   electionId — target election ID
+ *   candidate  — the chosen candidate, shown so that the voter can check the choice
  *   purpose    — 'voting' (default) — determines which endpoint is used
  */
-const OTPModal = ({ isOpen, onClose, onVerified, electionId, purpose = 'voting' }) => {
+const OTPModal = ({ isOpen, onClose, onVerified, electionId, candidate, purpose = 'voting' }) => {
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [requesting, setRequesting] = useState(false);
@@ -99,8 +92,33 @@ const OTPModal = ({ isOpen, onClose, onVerified, electionId, purpose = 'voting' 
             </button>
           </div>
 
+          {candidate && (
+            <div
+              className="mb-4 p-4 rounded-xl border-2 border-blue-500 flex items-center gap-4"
+              style={{ backgroundColor: 'var(--bg-color)', color: 'var(--text-color)' }}
+            >
+              {candidate.photoPath ? (
+                <img
+                  src={getAssetUrl(candidate.photoPath)}
+                  alt={candidate.name}
+                  className="w-16 h-16 rounded-full object-cover flex-shrink-0"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-full bg-blue-100 text-blue-700 text-2xl font-bold flex items-center justify-center flex-shrink-0">
+                  {candidate.name.charAt(0)}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs opacity-70">You are voting for</p>
+                <p className="text-lg font-bold break-words">{candidate.name}</p>
+                <p className="text-xs opacity-70">{candidate.party || 'Independent'}</p>
+              </div>
+            </div>
+          )}
+
           <p className="mb-6 text-sm opacity-80" style={{ color: 'var(--text-color)' }}>
-            To securely cast your vote, please enter the 6-digit code sent to your registered email.
+            Your vote can't be changed later. If this is the wrong candidate, close this window and choose again.
+            To cast your vote, please enter the 6-digit code sent to your registered email.
           </p>
 
           <form onSubmit={handleVerify} className="space-y-6">

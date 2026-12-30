@@ -419,7 +419,7 @@ const VotingDashboard = () => {
               <CandidateCard
                 key={candidate.id}
                 candidate={candidate}
-                onVote={() => vote(electionId, candidate.id)}
+                onVote={() => vote(electionId, candidate)}
               />
             ))}
           </div>

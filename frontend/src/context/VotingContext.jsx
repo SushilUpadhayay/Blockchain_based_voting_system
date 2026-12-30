@@ -37,7 +37,7 @@ export const VotingProvider = ({ children }) => {
   const [contractFound, setContractFound] = useState(true);
   const [isOtpModalOpen, setIsOtpModalOpen] = useState(false);
   const [pendingElectionId, setPendingElectionId] = useState(null);
-  const [pendingCandidateId, setPendingCandidateId] = useState(null);
+  const [pendingCandidate, setPendingCandidate] = useState(null);
   const [winner, setWinner] = useState(null);
   const [resultsOpen, setResultsOpen] = useState(false);
 
@@ -200,7 +200,7 @@ export const VotingProvider = ({ children }) => {
   }, [loadInitialData]);
 
   // Voter action
-  const vote = async (electionId, candidateId) => {
+  const vote = async (electionId, candidate) => {
     const toastId = 'vote';
     try {
       if (!window.ethereum) {
@@ -224,7 +224,7 @@ export const VotingProvider = ({ children }) => {
 
       // Open OTP Modal to verify voter before casting vote
       setPendingElectionId(Number(electionId));
-      setPendingCandidateId(candidateId);
+      setPendingCandidate(candidate);
       setIsOtpModalOpen(true);
     } catch (err) {
       console.error('[VotingContext] vote initialization error:', err);
@@ -246,7 +246,7 @@ export const VotingProvider = ({ children }) => {
 
       if (!currentWallet || !registeredWallet || currentWallet.toLowerCase() !== registeredWallet.toLowerCase()) {
         toast.error('Connected wallet does not match your registered identity.', { id: toastId });
-        setPendingCandidateId(null);
+        setPendingCandidate(null);
         setPendingElectionId(null);
         return;
       }
@@ -278,7 +278,7 @@ export const VotingProvider = ({ children }) => {
 
       toast.success('Vote cast successfully!', { id: toastId });
       setHasVoted(true);
-      setPendingCandidateId(null);
+      setPendingCandidate(null);
       setPendingElectionId(null);
       await loadCandidates(electionId, contract);
     } catch (err) {
@@ -290,8 +290,8 @@ export const VotingProvider = ({ children }) => {
   };
 
   const onOtpVerified = (permit) => {
-    if (pendingElectionId !== null && pendingCandidateId !== null) {
-      executeVoteOnChain(pendingElectionId, pendingCandidateId, permit);
+    if (pendingElectionId !== null && pendingCandidate !== null) {
+      executeVoteOnChain(pendingElectionId, pendingCandidate.id, permit);
     }
   };
 
@@ -632,7 +632,7 @@ export const VotingProvider = ({ children }) => {
         REQUIRED_CHAIN_ID,
         RPC_URL,
         CHAIN_NAME,
-        pendingCandidateId,
+        pendingCandidate,
         pendingElectionId,
         winner,
         resultsOpen,
@@ -657,6 +657,7 @@ export const VotingProvider = ({ children }) => {
         onClose={() => setIsOtpModalOpen(false)}
         onVerified={onOtpVerified}
         electionId={pendingElectionId}
+        candidate={pendingCandidate}
         purpose="voting"
       />
       {children}
